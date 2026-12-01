@@ -42,11 +42,19 @@ import {
   type WorkoutPlanData,
 } from '../shared/types.ts';
 import type { SmartwatchConnectionData } from '../lib/smartwatch.ts';
+import { useTheme } from '../contexts/ThemeContext.tsx';
 import {
   PersonalArchiveExportPanel,
   SmartwatchSyncPanel,
 } from './SmartwatchAndExportSection.tsx';
 import { StrategyV2RoadmapPanel } from './StrategyV2RoadmapPanel.tsx';
+import {
+  AlertBanner,
+  Button,
+  EmptyState,
+  SegmentedControl,
+  SurfaceCard,
+} from './ui/DesignSystem.tsx';
 
 interface PlanTabProps {
   plan: WorkoutPlanData | null;
@@ -107,17 +115,19 @@ export function ProgressBar({
   }
 
   return (
-    <div className="mt-4 pt-4 border-t border-slate-100 space-y-2.5">
+    <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
       <div className="flex items-baseline justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs font-semibold text-slate-800">
+          <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
             Tỷ lệ check-in ngày trong tuần
           </p>
-          <p className="text-xs text-slate-500 mt-0.5 truncate">{disciplineStatus}</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+            {disciplineStatus}
+          </p>
         </div>
 
         <div className="text-right shrink-0">
-          <span className="text-lg font-mono-num font-bold text-teal-600">
+          <span className="text-lg font-mono-num font-bold text-teal-700 dark:text-teal-400">
             {percentage}%
           </span>
         </div>
@@ -129,16 +139,16 @@ export function ProgressBar({
         aria-valuenow={percentage}
         aria-valuemin={0}
         aria-valuemax={100}
-        className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden"
+        className="h-2.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden"
       >
         <div
-          className="h-full w-full origin-left rounded-full bg-teal-600 transition-transform duration-200 ease-out"
+          className="h-full w-full origin-left rounded-full bg-teal-600 dark:bg-teal-500 transition-transform duration-200 ease-out"
           style={{ transform: `scaleX(${percentage / 100})` }}
         />
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
-        <span className="font-mono-num font-medium text-slate-700">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+        <span className="font-mono-num font-medium text-slate-700 dark:text-slate-200">
           {completedDaysCount}/{totalDaysCount} ngày đã check-in
         </span>
         <span aria-hidden="true">·</span>
@@ -146,7 +156,7 @@ export function ProgressBar({
           {completedWorkoutsCount}/{workoutDaysCount} ngày tập chính đã check-in
         </span>
       </div>
-      <p className="text-[11px] text-slate-500 leading-relaxed">
+      <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
         Ghi nhận theo ngày (check-in ngày), không tự động coi toàn bộ từng bài tập hoặc số hiệp trong ngày đã hoàn thành.
       </p>
     </div>
@@ -262,11 +272,11 @@ function WeeklyChartTooltip({
       : 'Chưa check-in';
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm text-xs">
-      <p className="font-semibold text-slate-900">{datum.dayLabel}</p>
-      <p className="text-slate-500 mt-0.5">{statusText}</p>
+    <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#16202B] px-3 py-2 shadow-sm text-xs">
+      <p className="font-semibold text-slate-900 dark:text-slate-100">{datum.dayLabel}</p>
+      <p className="text-slate-500 dark:text-slate-400 mt-0.5">{statusText}</p>
       {!datum.isRestDay && (
-        <p className="font-mono-num font-semibold text-teal-600 mt-1">
+        <p className="font-mono-num font-semibold text-teal-700 dark:text-teal-400 mt-1">
           Ước tính kế hoạch: {minutes} phút
         </p>
       )}
@@ -281,6 +291,7 @@ export function WeeklyProgressSummary({
   days: WorkoutDay[];
   completedDays: number[];
 }) {
+  const { chartPalette } = useTheme();
   const summary = calculateWeeklySummary(days, completedDays);
   const sessionRate = calculateWeeklyProgress(
     summary.checkedInWorkoutDays,
@@ -288,54 +299,59 @@ export function WeeklyProgressSummary({
   );
 
   return (
-    <section
-      aria-label="Weekly Progress Summary"
-      className="bg-white rounded-2xl border border-slate-200/90 p-5"
-    >
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-slate-100">
+    <SurfaceCard ariaLabel="Weekly Progress Summary" className="p-5">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-slate-100 dark:border-slate-800">
         <div>
-          <p className="text-xs text-slate-500">Weekly Check-in Summary</p>
-          <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
+          <p className="text-xs text-slate-500 dark:text-slate-400">Weekly Check-in Summary</p>
+          <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 tracking-tight">
             Tổng kết check-in tuần
           </h2>
         </div>
 
-        <div className="flex items-center gap-4 text-xs text-slate-600">
+        <div className="flex items-center gap-4 text-xs text-slate-600 dark:text-slate-400">
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-sm bg-teal-600 inline-block" aria-hidden="true" />
+            <span
+              className="w-2.5 h-2.5 rounded-sm bg-teal-600 dark:bg-teal-500 inline-block"
+              aria-hidden="true"
+            />
             <span>Đã check-in ngày</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-sm bg-slate-200 inline-block" aria-hidden="true" />
+            <span
+              className="w-2.5 h-2.5 rounded-sm bg-slate-200 dark:bg-slate-700 inline-block"
+              aria-hidden="true"
+            />
             <span>Chưa check-in</span>
           </span>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 divide-x divide-slate-100 py-4 border-b border-slate-100">
+      <div className="grid grid-cols-2 divide-x divide-slate-100 dark:divide-slate-800 py-4 border-b border-slate-100 dark:border-slate-800">
         <div className="pr-3">
-          <p className="text-xs text-slate-500">Thời lượng dự kiến ngày đã check-in</p>
-          <p className="mt-1 text-xl sm:text-2xl font-mono-num font-bold text-teal-600">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Thời lượng dự kiến ngày đã check-in
+          </p>
+          <p className="mt-1 text-xl sm:text-2xl font-mono-num font-bold text-teal-700 dark:text-teal-400">
             {summary.estimatedCheckedInMinutes} phút
           </p>
-          <p className="mt-0.5 text-xs font-mono-num text-slate-500">
+          <p className="mt-0.5 text-xs font-mono-num text-slate-500 dark:text-slate-400">
             Ước tính từ lịch · Kế hoạch tuần: {summary.plannedExerciseMinutes} phút
           </p>
         </div>
 
         <div className="pl-4">
-          <p className="text-xs text-slate-500">Số ngày tập đã check-in</p>
-          <p className="mt-1 text-xl sm:text-2xl font-mono-num font-bold text-slate-900">
+          <p className="text-xs text-slate-500 dark:text-slate-400">Số ngày tập đã check-in</p>
+          <p className="mt-1 text-xl sm:text-2xl font-mono-num font-bold text-slate-900 dark:text-slate-100">
             {summary.checkedInWorkoutDays}/{summary.totalSessions} ngày tập
           </p>
-          <p className="mt-0.5 text-xs font-mono-num text-slate-500">
+          <p className="mt-0.5 text-xs font-mono-num text-slate-500 dark:text-slate-400">
             Check-in {sessionRate}% ngày tập chính
           </p>
         </div>
       </div>
 
       <div className="mt-4">
-        <p className="text-xs font-medium text-slate-600 mb-2">
+        <p className="text-xs font-medium text-slate-600 dark:text-slate-300 mb-2">
           Phân bổ thời lượng dự kiến theo ngày check-in (phút)
         </p>
         <div className="h-[180px] w-full">
@@ -345,46 +361,50 @@ export function WeeklyProgressSummary({
               margin={{ top: 8, right: 8, left: -20, bottom: 0 }}
               barSize={22}
             >
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+              <CartesianGrid
+                strokeDasharray="3 3"
+                vertical={false}
+                stroke={chartPalette.gridStroke}
+              />
               <XAxis
                 dataKey="shortLabel"
-                tick={{ fontSize: 12, fill: '#64748b' }}
+                tick={{ fontSize: 12, fill: chartPalette.axisTick }}
                 axisLine={false}
                 tickLine={false}
               />
               <YAxis
                 allowDecimals={false}
-                tick={{ fontSize: 11, fill: '#64748b' }}
+                tick={{ fontSize: 11, fill: chartPalette.axisTickMuted }}
                 axisLine={false}
                 tickLine={false}
                 unit="p"
               />
               <Tooltip
                 content={<WeeklyChartTooltip />}
-                cursor={{ fill: '#f8fafc' }}
+                cursor={{ fill: chartPalette.cursorFill }}
               />
               <Bar
                 dataKey="completedMinutes"
                 name="Đã check-in ngày"
                 stackId="minutes"
-                fill="#0d9488"
+                fill={chartPalette.barPrimary}
                 radius={[6, 6, 0, 0]}
               />
               <Bar
                 dataKey="remainingMinutes"
                 name="Chưa check-in"
                 stackId="minutes"
-                fill="#e2e8f0"
+                fill={chartPalette.barEmpty}
                 radius={[6, 6, 0, 0]}
               />
             </BarChart>
           </ResponsiveContainer>
         </div>
-        <p className="mt-2 text-[11px] text-slate-500 leading-relaxed">
+        <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
           Lưu ý đo lường: Số liệu chỉ phản ánh các ngày bạn đã check-in, không xác nhận bạn đã hoàn thành 100% từng bài tập hay thời gian thực đo bằng đồng hồ.
         </p>
       </div>
-    </section>
+    </SurfaceCard>
   );
 }
 
@@ -436,22 +456,19 @@ export function DailyGoalTracker({
   };
 
   return (
-    <section
-      aria-label="Daily Goal Tracker"
-      className="bg-white rounded-2xl border border-slate-200/90 p-5"
-    >
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-slate-100">
+    <SurfaceCard ariaLabel="Daily Goal Tracker" className="p-5">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-slate-100 dark:border-slate-800">
         <div className="flex items-start gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center shrink-0 mt-0.5">
+          <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0 mt-0.5">
             <Target className="w-4 h-4" />
           </div>
           <div>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
               <span>Daily Goal Tracker</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono-num">Hôm nay {todayLabel}</span>
             </div>
-            <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
+            <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 tracking-tight">
               Mục tiêu nhỏ hôm nay
             </h2>
           </div>
@@ -461,7 +478,9 @@ export function DailyGoalTracker({
           <div className="flex items-center gap-2 text-xs">
             <span
               className={`font-semibold ${
-                dailyGoal.completed ? 'text-teal-700' : 'text-slate-500'
+                dailyGoal.completed
+                  ? 'text-teal-700 dark:text-teal-400'
+                  : 'text-slate-500 dark:text-slate-400'
               }`}
             >
               {dailyGoal.completed ? 'Đã hoàn thành hôm nay' : 'Đang thực hiện'}
@@ -475,12 +494,14 @@ export function DailyGoalTracker({
           <div className="min-w-0 space-y-1">
             <p
               className={`text-sm sm:text-base font-semibold leading-snug break-words ${
-                dailyGoal.completed ? 'line-through text-slate-400' : 'text-slate-900'
+                dailyGoal.completed
+                  ? 'line-through text-slate-400 dark:text-slate-500'
+                  : 'text-slate-900 dark:text-slate-100'
               }`}
             >
               {dailyGoal.title}
             </p>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Đã lưu vào Firebase · Duy trì cam kết nhỏ mỗi ngày để giữ nhịp kỷ luật.
             </p>
           </div>
@@ -490,15 +511,15 @@ export function DailyGoalTracker({
               type="button"
               disabled={isToggling}
               onClick={onToggle}
-              className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 whitespace-nowrap transition-colors cursor-pointer disabled:opacity-60 ${
+              className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 whitespace-nowrap transition-colors duration-150 cursor-pointer disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-teal-600 dark:focus-visible:outline-teal-400 ${
                 dailyGoal.completed
-                  ? 'bg-teal-50 text-teal-800 border border-teal-300 hover:bg-teal-100/70'
-                  : 'bg-teal-700 text-white hover:bg-teal-800'
+                  ? 'bg-teal-50 dark:bg-teal-950/55 text-teal-800 dark:text-teal-200 border border-teal-300 dark:border-teal-700 hover:bg-teal-100/70 dark:hover:bg-teal-950/80'
+                  : 'bg-teal-700 dark:bg-teal-600 text-white hover:bg-teal-800 dark:hover:bg-teal-500'
               }`}
             >
               {dailyGoal.completed ? (
                 <>
-                  <CheckCircle2 className="w-4 h-4 text-teal-700" />
+                  <CheckCircle2 className="w-4 h-4 text-teal-700 dark:text-teal-400" />
                   <span>{isToggling ? 'Đang cập nhật...' : 'Đã hoàn thành'}</span>
                 </>
               ) : (
@@ -509,18 +530,18 @@ export function DailyGoalTracker({
               )}
             </button>
 
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="md"
               onClick={() => {
                 setDraftTitle(dailyGoal.title);
                 setLocalError(null);
                 setIsEditing(true);
               }}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
             >
               <Pencil className="w-3.5 h-3.5" />
               <span>Đổi mục tiêu</span>
-            </button>
+            </Button>
           </div>
         </div>
       ) : (
@@ -529,11 +550,11 @@ export function DailyGoalTracker({
             <div className="flex items-center justify-between gap-2 mb-1.5">
               <label
                 htmlFor="daily-goal-input"
-                className="text-xs font-semibold text-slate-700"
+                className="text-xs font-semibold text-slate-700 dark:text-slate-300"
               >
                 Cam kết nhỏ cho ngày {todayLabel}
               </label>
-              <span className="text-[11px] font-mono-num text-slate-400">
+              <span className="text-[11px] font-mono-num text-slate-400 dark:text-slate-500">
                 {draftTitle.length}/{DAILY_GOAL_MAX_LENGTH}
               </span>
             </div>
@@ -549,43 +570,45 @@ export function DailyGoalTracker({
                   if (localError) setLocalError(null);
                 }}
                 placeholder="Ví dụ: Uống đủ 2L nước"
-                className="flex-1 min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700"
+                className="flex-1 min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#16202B] text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-600/20 dark:focus:ring-teal-400/25 focus:border-teal-700 dark:focus:border-teal-500"
               />
 
               <div className="flex items-center gap-2 shrink-0">
-                <button
+                <Button
                   type="submit"
+                  variant="primary"
+                  size="md"
                   disabled={isSaving}
-                  className="flex-1 sm:flex-initial min-h-[44px] px-4 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold whitespace-nowrap transition-colors disabled:opacity-60 cursor-pointer"
+                  className="flex-1 sm:flex-initial"
                 >
                   {isSaving ? 'Đang lưu...' : 'Lưu mục tiêu hôm nay'}
-                </button>
+                </Button>
 
                 {dailyGoal && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="secondary"
+                    size="md"
                     onClick={() => {
                       setDraftTitle(dailyGoal.title);
                       setLocalError(null);
                       setIsEditing(false);
                     }}
-                    className="min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer"
                   >
                     Hủy
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
 
             {localError && (
-              <p role="alert" className="mt-1.5 text-xs font-medium text-rose-700">
+              <p role="alert" className="mt-1.5 text-xs font-medium text-rose-700 dark:text-rose-400">
                 {localError}
               </p>
             )}
           </div>
 
           <div className="space-y-1.5">
-            <p className="text-[11px] font-medium text-slate-500">Gợi ý nhanh:</p>
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Gợi ý nhanh:</p>
             <div className="flex flex-wrap gap-2">
               {DAILY_GOAL_SUGGESTIONS.map((suggestion) => (
                 <button
@@ -595,7 +618,7 @@ export function DailyGoalTracker({
                     setDraftTitle(suggestion);
                     if (localError) setLocalError(null);
                   }}
-                  className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-medium text-slate-700 transition-colors cursor-pointer"
+                  className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#1A2430] hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
                 >
                   {suggestion}
                 </button>
@@ -604,7 +627,7 @@ export function DailyGoalTracker({
           </div>
         </form>
       )}
-    </section>
+    </SurfaceCard>
   );
 }
 
@@ -618,33 +641,30 @@ export function DisciplineStreakCounter({
   const streak = calculateDisciplineStreak(goals, referenceDate);
 
   let statusLabel = 'Bắt đầu chuỗi từ hôm nay';
-  let statusColorClass = 'text-slate-500';
-  let iconBoxClass = 'bg-slate-100 text-slate-600';
+  let statusColorClass = 'text-slate-500 dark:text-slate-400';
+  let iconBoxClass = 'bg-slate-100 dark:bg-[#1A2430] text-slate-600 dark:text-slate-300';
   let guidanceText =
     'Hoàn thành mục tiêu nhỏ hôm nay để khởi động ngày đầu tiên của chuỗi kỷ luật cá nhân.';
 
   if (streak.currentStreakDays > 0 && streak.completedToday) {
     statusLabel = 'Hôm nay đã giữ vững chuỗi';
-    statusColorClass = 'text-teal-700';
-    iconBoxClass = 'bg-teal-50 text-teal-700';
+    statusColorClass = 'text-teal-700 dark:text-teal-400';
+    iconBoxClass = 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-400';
     guidanceText =
       streak.currentStreakDays >= 7
         ? 'Nhịp kỷ luật rất vững! Duy trì ít nhất một mục tiêu nhỏ mỗi ngày để nối dài chuỗi.'
         : 'Bạn đã hoàn thành mục tiêu hôm nay. Tiếp tục giữ nhịp vào ngày mai để nối dài chuỗi.';
   } else if (streak.streakAtRisk) {
     statusLabel = 'Cần hoàn thành hôm nay để giữ chuỗi';
-    statusColorClass = 'text-amber-800';
-    iconBoxClass = 'bg-amber-50 text-amber-700';
+    statusColorClass = 'text-amber-800 dark:text-amber-400';
+    iconBoxClass = 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-400';
     guidanceText =
       'Bạn đang có chuỗi liên tiếp từ hôm qua. Đánh dấu hoàn thành mục tiêu nhỏ hôm nay để tăng chuỗi thêm 1 ngày.';
   }
 
   return (
-    <section
-      aria-label="Chuỗi ngày kỷ luật"
-      className="bg-white rounded-2xl border border-slate-200/90 p-5"
-    >
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-slate-100">
+    <SurfaceCard ariaLabel="Chuỗi ngày kỷ luật" className="p-5">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-slate-100 dark:border-slate-800">
         <div className="flex items-start gap-2.5">
           <div
             className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${iconBoxClass}`}
@@ -652,8 +672,10 @@ export function DisciplineStreakCounter({
             <Flame className="w-4 h-4" />
           </div>
           <div>
-            <p className="text-xs text-slate-500">Streak Counter · Mục tiêu nhỏ hằng ngày</p>
-            <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Streak Counter · Mục tiêu nhỏ hằng ngày
+            </p>
+            <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 tracking-tight">
               Chuỗi ngày kỷ luật
             </h2>
           </div>
@@ -662,23 +684,23 @@ export function DisciplineStreakCounter({
         <p className={`text-xs font-semibold ${statusColorClass}`}>{statusLabel}</p>
       </div>
 
-      <div className="grid grid-cols-2 divide-x divide-slate-100 py-4 border-b border-slate-100">
+      <div className="grid grid-cols-2 divide-x divide-slate-100 dark:divide-slate-800 py-4 border-b border-slate-100 dark:border-slate-800">
         <div className="pr-3">
-          <p className="text-xs text-slate-500">Chuỗi hiện tại</p>
-          <p className="mt-1 text-xl sm:text-2xl font-mono-num font-bold text-teal-600">
+          <p className="text-xs text-slate-500 dark:text-slate-400">Chuỗi hiện tại</p>
+          <p className="mt-1 text-xl sm:text-2xl font-mono-num font-bold text-teal-700 dark:text-teal-400">
             {streak.currentStreakDays} ngày liên tiếp
           </p>
-          <p className="mt-0.5 text-xs text-slate-500">
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
             Tính theo ngày hoàn thành ít nhất 1 mục tiêu nhỏ
           </p>
         </div>
 
         <div className="pl-4">
-          <p className="text-xs text-slate-500">Chuỗi dài nhất trong tháng</p>
-          <p className="mt-1 text-xl sm:text-2xl font-mono-num font-bold text-slate-900">
+          <p className="text-xs text-slate-500 dark:text-slate-400">Chuỗi dài nhất trong tháng</p>
+          <p className="mt-1 text-xl sm:text-2xl font-mono-num font-bold text-slate-900 dark:text-slate-100">
             {streak.longestStreakDays} ngày
           </p>
-          <p className="mt-0.5 text-xs text-slate-500">
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
             {streak.completedToday ? 'Đã ghi nhận hôm nay' : 'Chưa hoàn thành hôm nay'}
           </p>
         </div>
@@ -686,7 +708,9 @@ export function DisciplineStreakCounter({
 
       <div className="pt-4 space-y-3">
         <div>
-          <p className="text-xs font-medium text-slate-600 mb-2">Nhịp 7 ngày gần nhất</p>
+          <p className="text-xs font-medium text-slate-600 dark:text-slate-300 mb-2">
+            Nhịp 7 ngày gần nhất
+          </p>
           <div
             className="grid grid-cols-7 gap-1.5"
             aria-label="Trạng thái hoàn thành mục tiêu nhỏ 7 ngày gần nhất"
@@ -705,15 +729,15 @@ export function DisciplineStreakCounter({
                   aria-label={label}
                   className={`rounded-xl py-2 px-1 flex flex-col items-center justify-center gap-0.5 border text-center ${
                     day.completed
-                      ? 'bg-teal-600 text-white border-teal-700'
+                      ? 'bg-teal-600 text-white border-teal-700 dark:border-teal-500'
                       : day.isToday
-                        ? 'bg-amber-50 text-amber-950 border-amber-300'
-                        : 'bg-slate-50 text-slate-500 border-slate-200/70'
+                        ? 'bg-amber-50 dark:bg-amber-950/45 text-amber-950 dark:text-amber-100 border-amber-300 dark:border-amber-700'
+                        : 'bg-slate-50 dark:bg-[#1A2430] text-slate-500 dark:text-slate-400 border-slate-200/70 dark:border-slate-800'
                   }`}
                 >
                   <span
                     className={`text-[10px] font-medium ${
-                      day.completed ? 'text-teal-100' : 'text-slate-500'
+                      day.completed ? 'text-teal-100' : 'text-slate-500 dark:text-slate-400'
                     }`}
                   >
                     {day.shortLabel}
@@ -724,8 +748,8 @@ export function DisciplineStreakCounter({
                       day.completed
                         ? 'text-white'
                         : day.isToday
-                          ? 'text-amber-800'
-                          : 'text-slate-400'
+                          ? 'text-amber-800 dark:text-amber-300'
+                          : 'text-slate-400 dark:text-slate-500'
                     }`}
                   >
                     {day.completed ? 'Xong' : day.isToday ? 'Nay' : '—'}
@@ -736,11 +760,11 @@ export function DisciplineStreakCounter({
           </div>
         </div>
 
-        <p className="text-xs text-slate-600 leading-relaxed pt-1 border-t border-slate-100">
+        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed pt-2 border-t border-slate-100 dark:border-slate-800">
           {guidanceText}
         </p>
       </div>
-    </section>
+    </SurfaceCard>
   );
 }
 
@@ -828,25 +852,22 @@ export function WorkoutHistoryTable({ plans }: { plans: WorkoutPlanData[] }) {
   const hasMore = entries.length > HISTORY_COLLAPSED_LIMIT;
 
   return (
-    <section
-      aria-label="Nhật ký lịch sử tập luyện"
-      className="bg-white rounded-2xl border border-slate-200/90 p-5"
-    >
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-slate-100">
+    <SurfaceCard ariaLabel="Nhật ký lịch sử tập luyện" className="p-5">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-slate-100 dark:border-slate-800">
         <div className="flex items-start gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0 mt-0.5">
+          <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-[#1A2430] text-slate-700 dark:text-slate-300 flex items-center justify-center shrink-0 mt-0.5">
             <History className="w-4 h-4" />
           </div>
           <div>
-            <p className="text-xs text-slate-500">Workout History Log</p>
-            <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
+            <p className="text-xs text-slate-500 dark:text-slate-400">Workout History Log</p>
+            <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 tracking-tight">
               Nhật ký lịch sử tập luyện
             </h2>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
-          <span className="font-mono-num font-semibold text-teal-700">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+          <span className="font-mono-num font-semibold text-teal-700 dark:text-teal-400">
             {entries.length} ngày đã check-in
           </span>
           <span aria-hidden="true">·</span>
@@ -855,16 +876,18 @@ export function WorkoutHistoryTable({ plans }: { plans: WorkoutPlanData[] }) {
       </div>
 
       {entries.length === 0 ? (
-        <p className="pt-4 text-sm text-slate-600 leading-relaxed">
-          Chưa có ngày nào được check-in. Khi bạn bấm &ldquo;Check-in ngày này&rdquo; ở một ngày
-          trong lịch tập tuần, nhật ký theo ngày sẽ tự động lưu lại tại đây để bạn đối chiếu.
-        </p>
+        <div className="pt-4">
+          <EmptyState
+            title="Chưa có ngày nào được check-in"
+            description="Khi bạn bấm “Check-in ngày này” ở một ngày trong lịch tập tuần, nhật ký theo ngày sẽ tự động lưu lại tại đây để bạn đối chiếu."
+          />
+        </div>
       ) : (
         <div className="pt-4 space-y-3">
-          <div className="overflow-x-auto border border-slate-200/80 rounded-xl">
+          <div className="overflow-x-auto border border-slate-200/80 dark:border-slate-800 rounded-xl">
             <table className="w-full text-left border-collapse text-xs sm:text-sm">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200/80 text-slate-600">
+                <tr className="bg-slate-50 dark:bg-[#1A2430] border-b border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300">
                   <th scope="col" className="py-2.5 px-3 font-semibold whitespace-nowrap">
                     Lịch tuần
                   </th>
@@ -882,37 +905,46 @@ export function WorkoutHistoryTable({ plans }: { plans: WorkoutPlanData[] }) {
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 bg-white">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-[#121A23]">
                 {visibleEntries.map((entry) => (
-                  <tr key={entry.key} className="hover:bg-slate-50/70 transition-colors">
+                  <tr
+                    key={entry.key}
+                    className="hover:bg-slate-50/70 dark:hover:bg-[#1A2430]/60 transition-colors"
+                  >
                     <td className="py-3 px-3 whitespace-nowrap align-top">
-                      <p className="font-mono-num font-semibold text-slate-800">
+                      <p className="font-mono-num font-semibold text-slate-800 dark:text-slate-200">
                         Tuần {entry.weekNumber}
                       </p>
-                      <p className="text-[11px] font-mono-num text-slate-500 mt-0.5">
+                      <p className="text-[11px] font-mono-num text-slate-500 dark:text-slate-400 mt-0.5">
                         {formatShortVietnameseDate(entry.planCreatedAt)}
                       </p>
                     </td>
                     <td className="py-3 px-3 whitespace-nowrap align-top">
-                      <p className="font-semibold text-slate-900">{entry.dayLabel}</p>
+                      <p className="font-semibold text-slate-900 dark:text-slate-100">
+                        {entry.dayLabel}
+                      </p>
                       <p
                         className={`text-[11px] mt-0.5 ${
-                          entry.isRestDay ? 'text-slate-400' : 'text-teal-700 font-medium'
+                          entry.isRestDay
+                            ? 'text-slate-400 dark:text-slate-500'
+                            : 'text-teal-700 dark:text-teal-400 font-medium'
                         }`}
                       >
                         {entry.isRestDay ? 'Phục hồi' : 'Ngày tập'}
                       </p>
                     </td>
                     <td className="py-3 px-3 align-top min-w-[200px]">
-                      <p className="font-semibold text-slate-900 leading-snug">{entry.title}</p>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
+                      <p className="font-semibold text-slate-900 dark:text-slate-100 leading-snug">
+                        {entry.title}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                         {entry.sportLabel} · {entry.focusArea}
                       </p>
                     </td>
-                    <td className="py-3 px-3 whitespace-nowrap align-top font-mono-num font-semibold text-slate-800">
+                    <td className="py-3 px-3 whitespace-nowrap align-top font-mono-num font-semibold text-slate-800 dark:text-slate-200">
                       {entry.isRestDay ? 'Nghỉ' : `${entry.estimatedMinutes} phút`}
                     </td>
-                    <td className="py-3 px-3 whitespace-nowrap align-top text-slate-700">
+                    <td className="py-3 px-3 whitespace-nowrap align-top text-slate-700 dark:text-slate-300">
                       {entry.intensity}
                     </td>
                   </tr>
@@ -923,20 +955,20 @@ export function WorkoutHistoryTable({ plans }: { plans: WorkoutPlanData[] }) {
 
           {hasMore && (
             <div className="flex justify-center">
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="md"
                 onClick={() => setShowAll((prev) => !prev)}
-                className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
               >
                 {showAll
                   ? 'Thu gọn nhật ký'
                   : `Xem tất cả (${entries.length} ngày đã hoàn thành)`}
-              </button>
+              </Button>
             </div>
           )}
         </div>
       )}
-    </section>
+    </SurfaceCard>
   );
 }
 
@@ -956,15 +988,15 @@ function MonthlyGoalChartTooltip({
   }
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm text-xs">
-      <p className="font-semibold text-slate-900">
+    <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#16202B] px-3 py-2 shadow-sm text-xs">
+      <p className="font-semibold text-slate-900 dark:text-slate-100">
         {bucket.label} ({bucket.rangeLabel})
       </p>
-      <p className="font-mono-num font-semibold text-teal-600 mt-1">
+      <p className="font-mono-num font-semibold text-teal-700 dark:text-teal-400 mt-1">
         Hoàn thành: {bucket.completedCount}/{bucket.totalDays} ngày
       </p>
       {bucket.pendingCount > 0 && (
-        <p className="font-mono-num text-amber-800 mt-0.5">
+        <p className="font-mono-num text-amber-800 dark:text-amber-300 mt-0.5">
           Chưa hoàn thành: {bucket.pendingCount} mục tiêu
         </p>
       )}
@@ -979,6 +1011,7 @@ export function MonthlyDailyGoalStats({
   goals: DailyGoalData[];
   referenceDate?: Date;
 }) {
+  const { chartPalette, resolvedTheme } = useTheme();
   const [viewMode, setViewMode] = useState<'chart' | 'grid'>('chart');
   const stats = calculateMonthlyDailyGoalStats(goals, referenceDate);
 
@@ -992,30 +1025,29 @@ export function MonthlyDailyGoalStats({
     momentumNote = 'Khởi đầu tích cực! Mỗi mục tiêu nhỏ hoàn thành đều củng cố kỷ luật cá nhân.';
   }
 
+  const pendingBarColor = resolvedTheme === 'dark' ? '#f59e0b' : '#fcd34d';
+
   return (
-    <section
-      aria-label="Thống kê mục tiêu nhỏ trong tháng"
-      className="bg-white rounded-2xl border border-slate-200/90 p-5"
-    >
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-slate-100">
+    <SurfaceCard ariaLabel="Thống kê mục tiêu nhỏ trong tháng" className="p-5">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-slate-100 dark:border-slate-800">
         <div className="flex items-start gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center shrink-0 mt-0.5">
+          <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0 mt-0.5">
             <CalendarCheck className="w-4 h-4" />
           </div>
           <div>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
               <span>Kỷ luật cá nhân</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono-num">{stats.monthLabel}</span>
             </div>
-            <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
+            <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 tracking-tight">
               Tiến bộ mục tiêu nhỏ trong tháng
             </h2>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
-          <span className="font-mono-num font-semibold text-teal-700">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+          <span className="font-mono-num font-semibold text-teal-700 dark:text-teal-400">
             {stats.completedCount} mục tiêu hoàn thành
           </span>
           <span aria-hidden="true">·</span>
@@ -1025,23 +1057,25 @@ export function MonthlyDailyGoalStats({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 divide-x divide-slate-100 py-4 border-b border-slate-100">
+      <div className="grid grid-cols-2 divide-x divide-slate-100 dark:divide-slate-800 py-4 border-b border-slate-100 dark:border-slate-800">
         <div className="pr-3">
-          <p className="text-xs text-slate-500">Tổng mục tiêu nhỏ hoàn thành</p>
-          <p className="mt-1 text-xl sm:text-2xl font-mono-num font-bold text-teal-600">
+          <p className="text-xs text-slate-500 dark:text-slate-400">Tổng mục tiêu nhỏ hoàn thành</p>
+          <p className="mt-1 text-xl sm:text-2xl font-mono-num font-bold text-teal-700 dark:text-teal-400">
             {stats.completedCount} mục tiêu
           </p>
-          <p className="mt-0.5 text-xs font-mono-num text-slate-500">
+          <p className="mt-0.5 text-xs font-mono-num text-slate-500 dark:text-slate-400">
             {stats.completedCount}/{stats.daysInMonth} ngày trong tháng ({stats.completionRateOfMonth}%)
           </p>
         </div>
 
         <div className="pl-4">
-          <p className="text-xs text-slate-500">Tỷ lệ hoàn thành mục tiêu đã đặt</p>
-          <p className="mt-1 text-xl sm:text-2xl font-mono-num font-bold text-slate-900">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Tỷ lệ hoàn thành mục tiêu đã đặt
+          </p>
+          <p className="mt-1 text-xl sm:text-2xl font-mono-num font-bold text-slate-900 dark:text-slate-100">
             {stats.completionRateOfRecorded}%
           </p>
-          <p className="mt-0.5 text-xs font-mono-num text-slate-500">
+          <p className="mt-0.5 text-xs font-mono-num text-slate-500 dark:text-slate-400">
             {stats.completedCount}/{stats.recordedCount} ngày có đặt mục tiêu
           </p>
         </div>
@@ -1050,10 +1084,10 @@ export function MonthlyDailyGoalStats({
       <div className="pt-4 space-y-4">
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="font-medium text-slate-700">
+            <span className="font-medium text-slate-700 dark:text-slate-300">
               Tiến độ hoàn thành theo tháng ({stats.monthLabel})
             </span>
-            <span className="font-mono-num font-semibold text-teal-700">
+            <span className="font-mono-num font-semibold text-teal-700 dark:text-teal-400">
               {stats.completionRateOfMonth}%
             </span>
           </div>
@@ -1063,10 +1097,10 @@ export function MonthlyDailyGoalStats({
             aria-valuenow={stats.completionRateOfMonth}
             aria-valuemin={0}
             aria-valuemax={100}
-            className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden"
+            className="h-2.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden"
           >
             <div
-              className="h-full w-full origin-left rounded-full bg-teal-600 transition-transform duration-200 ease-out"
+              className="h-full w-full origin-left rounded-full bg-teal-600 dark:bg-teal-500 transition-transform duration-200 ease-out"
               style={{ transform: `scaleX(${stats.completionRateOfMonth / 100})` }}
             />
           </div>
@@ -1074,42 +1108,21 @@ export function MonthlyDailyGoalStats({
 
         <div className="space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-            <p className="text-xs font-medium text-slate-600">
+            <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
               {viewMode === 'chart'
                 ? 'Biểu đồ mục tiêu nhỏ hoàn thành theo tuần trong tháng'
                 : 'Bản đồ hoàn thành theo từng ngày trong tháng'}
             </p>
 
-            <div
-              role="group"
-              aria-label="Chế độ xem thống kê tháng"
-              className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl self-start sm:self-auto"
-            >
-              <button
-                type="button"
-                aria-pressed={viewMode === 'chart'}
-                onClick={() => setViewMode('chart')}
-                className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-teal-700 ${
-                  viewMode === 'chart'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Biểu đồ tuần
-              </button>
-              <button
-                type="button"
-                aria-pressed={viewMode === 'grid'}
-                onClick={() => setViewMode('grid')}
-                className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-teal-700 ${
-                  viewMode === 'grid'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Lưới từng ngày
-              </button>
-            </div>
+            <SegmentedControl
+              ariaLabel="Chế độ xem thống kê tháng"
+              value={viewMode}
+              onChange={setViewMode}
+              options={[
+                { value: 'chart', label: 'Biểu đồ tuần' },
+                { value: 'grid', label: 'Lưới từng ngày' },
+              ]}
+            />
           </div>
 
           {viewMode === 'chart' ? (
@@ -1121,50 +1134,57 @@ export function MonthlyDailyGoalStats({
                     margin={{ top: 8, right: 8, left: -22, bottom: 0 }}
                     barSize={26}
                   >
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      vertical={false}
+                      stroke={chartPalette.gridStroke}
+                    />
                     <XAxis
                       dataKey="label"
-                      tick={{ fontSize: 12, fill: '#64748b' }}
+                      tick={{ fontSize: 12, fill: chartPalette.axisTick }}
                       axisLine={false}
                       tickLine={false}
                     />
                     <YAxis
                       allowDecimals={false}
                       domain={[0, 7]}
-                      tick={{ fontSize: 11, fill: '#64748b' }}
+                      tick={{ fontSize: 11, fill: chartPalette.axisTickMuted }}
                       axisLine={false}
                       tickLine={false}
                     />
                     <Tooltip
                       content={<MonthlyGoalChartTooltip />}
-                      cursor={{ fill: '#f8fafc' }}
+                      cursor={{ fill: chartPalette.cursorFill }}
                     />
                     <Bar
                       dataKey="completedCount"
                       name="Đã hoàn thành"
                       stackId="goals"
-                      fill="#0d9488"
+                      fill={chartPalette.barPrimary}
                       radius={[6, 6, 0, 0]}
                     />
                     <Bar
                       dataKey="pendingCount"
                       name="Chưa hoàn thành"
                       stackId="goals"
-                      fill="#fcd34d"
+                      fill={pendingBarColor}
                       radius={[6, 6, 0, 0]}
                     />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
 
-              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-slate-600">
+              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-slate-600 dark:text-slate-400">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-sm bg-teal-600 inline-block" aria-hidden="true" />
+                  <span
+                    className="w-2.5 h-2.5 rounded-sm bg-teal-600 dark:bg-teal-500 inline-block"
+                    aria-hidden="true"
+                  />
                   <span>Đã hoàn thành (ngày)</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span
-                    className="w-2.5 h-2.5 rounded-sm bg-amber-300 inline-block"
+                    className="w-2.5 h-2.5 rounded-sm bg-amber-300 dark:bg-amber-500 inline-block"
                     aria-hidden="true"
                   />
                   <span>Đã đặt nhưng chưa hoàn thành</span>
@@ -1191,13 +1211,17 @@ export function MonthlyDailyGoalStats({
                     ? `Ngày ${formatDailyGoalDateLabel(cell.dateKey)}: ${cell.title} (${statusLabel})`
                     : `Ngày ${formatDailyGoalDateLabel(cell.dateKey)}: ${statusLabel}`;
 
-                  let cellStyle = 'bg-slate-100 text-slate-500 border border-slate-200/60';
+                  let cellStyle =
+                    'bg-slate-100 dark:bg-[#1A2430] text-slate-500 dark:text-slate-400 border border-slate-200/60 dark:border-slate-800';
                   if (cell.status === 'completed') {
-                    cellStyle = 'bg-teal-600 text-white border border-teal-700 font-semibold';
+                    cellStyle =
+                      'bg-teal-600 text-white border border-teal-700 dark:border-teal-500 font-semibold';
                   } else if (cell.status === 'pending') {
-                    cellStyle = 'bg-amber-50 text-amber-900 border border-amber-300 font-medium';
+                    cellStyle =
+                      'bg-amber-50 dark:bg-amber-950/45 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700 font-medium';
                   } else if (cell.status === 'future') {
-                    cellStyle = 'bg-slate-50 text-slate-300 border border-slate-100';
+                    cellStyle =
+                      'bg-slate-50 dark:bg-[#121A23] text-slate-300 dark:text-slate-600 border border-slate-100 dark:border-slate-800/70';
                   }
 
                   return (
@@ -1213,21 +1237,24 @@ export function MonthlyDailyGoalStats({
                 })}
               </div>
 
-              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-slate-600">
+              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-slate-600 dark:text-slate-400">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-sm bg-teal-600 inline-block" aria-hidden="true" />
+                  <span
+                    className="w-2.5 h-2.5 rounded-sm bg-teal-600 dark:bg-teal-500 inline-block"
+                    aria-hidden="true"
+                  />
                   <span>Hoàn thành</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span
-                    className="w-2.5 h-2.5 rounded-sm bg-amber-50 border border-amber-300 inline-block"
+                    className="w-2.5 h-2.5 rounded-sm bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 inline-block"
                     aria-hidden="true"
                   />
                   <span>Chưa hoàn thành</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span
-                    className="w-2.5 h-2.5 rounded-sm bg-slate-100 border border-slate-200 inline-block"
+                    className="w-2.5 h-2.5 rounded-sm bg-slate-100 dark:bg-[#1A2430] border border-slate-200 dark:border-slate-700 inline-block"
                     aria-hidden="true"
                   />
                   <span>Chưa đặt mục tiêu</span>
@@ -1237,11 +1264,11 @@ export function MonthlyDailyGoalStats({
           )}
         </div>
 
-        <p className="text-xs text-slate-600 leading-relaxed pt-1 border-t border-slate-100">
+        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed pt-2 border-t border-slate-100 dark:border-slate-800">
           {momentumNote}
         </p>
       </div>
-    </section>
+    </SurfaceCard>
   );
 }
 
@@ -1294,14 +1321,14 @@ export function PlanTab({
 
         <DisciplineStreakCounter goals={monthlyDailyGoals} />
 
-        <div className="bg-white rounded-2xl border border-slate-200/90 p-6 sm:p-8 text-center">
-          <div className="w-12 h-12 rounded-2xl bg-teal-50 text-teal-700 flex items-center justify-center mx-auto">
+        <SurfaceCard className="p-6 sm:p-8 text-center">
+          <div className="w-12 h-12 rounded-2xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-400 flex items-center justify-center mx-auto">
             <Sparkles className="w-6 h-6" />
           </div>
-          <h1 className="mt-4 text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
+          <h1 className="mt-4 text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
             Chưa có lịch tập Tuần 1
           </h1>
-          <p className="mt-2 text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
+          <p className="mt-2 text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
             {canGenerate
               ? 'Hồ sơ và mục tiêu của bạn đã sẵn sàng. Nhấn nút dưới đây để AI Strategy Engine tạo lịch tập Tuần 1 phù hợp và lưu vào hệ thống.'
               : 'Hãy lưu Hồ sơ người dùng (M01), Thiết lập mục tiêu (M02) và xác nhận đồng ý xử lý dữ liệu sức khỏe trước khi AI xây dựng lịch tập Tuần 1.'}
@@ -1309,41 +1336,44 @@ export function PlanTab({
 
           <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-2.5">
             {canGenerate ? (
-              <button
-                type="button"
+              <Button
+                variant="primary"
+                size="lg"
                 onClick={onGeneratePlan}
                 disabled={isGenerating}
-                className="w-full sm:w-auto min-h-[48px] px-6 py-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-all disabled:opacity-60 cursor-pointer"
+                className="w-full sm:w-auto"
               >
                 <Sparkles className="w-4 h-4" />
                 <span>
                   {isGenerating ? 'Đang phân tích & tạo lịch...' : 'Tạo lịch tập Tuần 1 bằng AI'}
                 </span>
-              </button>
+              </Button>
             ) : (
               <>
                 {!profile && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="primary"
+                    size="md"
                     onClick={onGoToProfile}
-                    className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl bg-teal-700 text-white font-semibold text-sm cursor-pointer"
+                    className="w-full sm:w-auto"
                   >
                     Điền Hồ sơ (M01)
-                  </button>
+                  </Button>
                 )}
                 {(!goal || !aiConsent) && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="secondary"
+                    size="md"
                     onClick={onGoToGoal}
-                    className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 font-semibold text-sm cursor-pointer"
+                    className="w-full sm:w-auto"
                   >
                     Mở Mục tiêu & Xác nhận (M02)
-                  </button>
+                  </Button>
                 )}
               </>
             )}
           </div>
-        </div>
+        </SurfaceCard>
 
         <SmartwatchSyncPanel
           plan={null}
@@ -1393,15 +1423,12 @@ export function PlanTab({
   return (
     <div className="space-y-4">
       {(resolvedPlan.isSimulated || resolvedPlan.aiProvider === 'mock') && (
-        <section
-          role="status"
-          className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs sm:text-sm text-amber-950 leading-relaxed"
+        <AlertBanner
+          tone="warning"
+          title="Chế độ AI mô phỏng (DEV — không phải Gemini thật)"
         >
-          <p className="font-bold">Chế độ AI mô phỏng (DEV — không phải Gemini thật)</p>
-          <p className="mt-0.5 text-amber-900">
-            Lịch tập này được tạo bởi Mock AI dùng cho kiểm thử môi trường phát triển, vẫn đi qua đầy đủ bộ kiểm định an toàn nhưng không phải kết quả từ Gemini API production.
-          </p>
-        </section>
+          Lịch tập này được tạo bởi Mock AI dùng cho kiểm thử môi trường phát triển, vẫn đi qua đầy đủ bộ kiểm định an toàn nhưng không phải kết quả từ Gemini API production.
+        </AlertBanner>
       )}
 
       <WeeklyProgressSummary days={days} completedDays={completedDays} />
@@ -1429,20 +1456,20 @@ export function PlanTab({
       {resolvedPlan.cautiousMode ? (
         <section
           role="alert"
-          className="rounded-2xl border border-rose-300 bg-rose-50 p-4 sm:p-5 text-rose-950"
+          className="rounded-2xl border border-rose-300 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/40 p-4 sm:p-5 text-rose-950 dark:text-rose-100"
         >
           <div className="flex items-start gap-3">
-            <ShieldAlert className="w-5 h-5 text-rose-700 shrink-0 mt-0.5" />
+            <ShieldAlert className="w-5 h-5 text-rose-700 dark:text-rose-400 shrink-0 mt-0.5" />
             <div className="space-y-2 text-xs sm:text-sm leading-relaxed">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                <h2 className="font-bold text-rose-950 text-sm sm:text-base">
+                <h2 className="font-bold text-rose-950 dark:text-rose-100 text-sm sm:text-base">
                   Cảnh báo an toàn · Chế độ thận trọng đang bật
                 </h2>
               </div>
-              <p className="text-rose-900">{resolvedPlan.safetyAlert}</p>
+              <p className="text-rose-900 dark:text-rose-200">{resolvedPlan.safetyAlert}</p>
               {Array.isArray(resolvedPlan.cautionReasons) &&
                 resolvedPlan.cautionReasons.length > 0 && (
-                  <ul className="space-y-1 list-disc list-inside text-xs text-rose-800 pt-1 border-t border-rose-200/80">
+                  <ul className="space-y-1 list-disc list-inside text-xs text-rose-800 dark:text-rose-200/90 pt-1 border-t border-rose-200/80 dark:border-rose-800/60">
                     {resolvedPlan.cautionReasons.map((reason) => (
                       <li key={reason}>{reason}</li>
                     ))}
@@ -1452,19 +1479,21 @@ export function PlanTab({
           </div>
         </section>
       ) : (
-        <section className="rounded-2xl border border-slate-200 bg-white p-4 flex items-start gap-3">
-          <ShieldCheck className="w-5 h-5 text-teal-700 shrink-0 mt-0.5" />
-          <div className="text-xs sm:text-sm text-slate-700 leading-relaxed">
-            <span className="font-semibold text-slate-900">Lưu ý an toàn Tuần 1: </span>
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#121A23] p-4 flex items-start gap-3">
+          <ShieldCheck className="w-5 h-5 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5" />
+          <div className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+            <span className="font-semibold text-slate-900 dark:text-slate-100">
+              Lưu ý an toàn Tuần 1:{' '}
+            </span>
             {resolvedPlan.safetyAlert}
           </div>
         </section>
       )}
 
-      <section className="bg-white rounded-2xl border border-slate-200/90 p-5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-slate-100">
+      <SurfaceCard className="p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
           <div>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
               <span>Tuần 1 / {resolvedPlan.durationWeeks} tuần</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono-num">v{resolvedPlan.versionNumber ?? 1}</span>
@@ -1473,31 +1502,33 @@ export function PlanTab({
               <span aria-hidden="true">·</span>
               <span>{GOAL_LABELS[resolvedPlan.goalType]?.label ?? resolvedPlan.goalType}</span>
             </div>
-            <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight mt-1">
+            <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight mt-1">
               Chiến lược & Lịch tập Tuần 1
             </h1>
           </div>
 
           <div className="flex items-center justify-between sm:justify-end gap-3">
             <div className="text-left sm:text-right">
-              <p className="text-xs text-slate-500">Check-in ngày tập</p>
-              <p className="text-sm font-mono-num font-bold text-teal-700">
+              <p className="text-xs text-slate-500 dark:text-slate-400">Check-in ngày tập</p>
+              <p className="text-sm font-mono-num font-bold text-teal-700 dark:text-teal-400">
                 {completedWorkoutsCount}/{workoutDaysCount} ngày tập
               </p>
             </div>
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="md"
               onClick={aiConsent ? onGeneratePlan : onGoToGoal}
               disabled={isGenerating}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors disabled:opacity-60 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isGenerating ? 'animate-spin' : ''}`} />
               <span>{isGenerating ? 'Đang tạo...' : 'Tạo phiên bản mới'}</span>
-            </button>
+            </Button>
           </div>
         </div>
 
-        <p className="mt-4 text-sm text-slate-700 leading-relaxed">{resolvedPlan.strategySummary}</p>
+        <p className="mt-4 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+          {resolvedPlan.strategySummary}
+        </p>
 
         <ProgressBar
           completedDaysCount={completedDaysCount}
@@ -1507,10 +1538,10 @@ export function PlanTab({
         />
 
         {Array.isArray(resolvedPlan.coachPrinciples) && resolvedPlan.coachPrinciples.length > 0 && (
-          <ul className="mt-4 pt-3 border-t border-slate-100 space-y-1.5 text-xs text-slate-600">
+          <ul className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-1.5 text-xs text-slate-600 dark:text-slate-400">
             {resolvedPlan.coachPrinciples.map((principle, idx) => (
               <li key={principle} className="flex items-start gap-2">
-                <span className="font-mono-num font-semibold text-teal-700 shrink-0">
+                <span className="font-mono-num font-semibold text-teal-700 dark:text-teal-400 shrink-0">
                   0{idx + 1}.
                 </span>
                 <span>{principle}</span>
@@ -1518,12 +1549,12 @@ export function PlanTab({
             ))}
           </ul>
         )}
-      </section>
+      </SurfaceCard>
 
       <div
         role="tablist"
         aria-label="Chọn ngày trong tuần"
-        className="grid grid-cols-7 gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200/90"
+        className="grid grid-cols-7 gap-1.5 bg-white dark:bg-[#121A23] p-1.5 rounded-2xl border border-slate-200/90 dark:border-slate-800"
       >
         {days.map((day, idx) => {
           const isSelected = activeDay?.dayIndex === day.dayIndex;
@@ -1540,17 +1571,17 @@ export function PlanTab({
               aria-selected={isSelected}
               type="button"
               onClick={() => setSelectedDayIndex(day.dayIndex)}
-              className={`min-h-[58px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-xs font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-teal-700 ${
+              className={`min-h-[58px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-xs font-semibold transition-all duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-teal-600 dark:focus-visible:outline-teal-400 ${
                 isSelected
-                  ? 'bg-teal-700 text-white'
-                  : 'bg-transparent text-slate-700 hover:bg-slate-100'
+                  ? 'bg-teal-700 dark:bg-teal-600 text-white'
+                  : 'bg-transparent text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1A2430]'
               }`}
             >
               <span>{shortLabel}</span>
               {shortDate && (
                 <span
                   className={`text-[10px] font-mono-num ${
-                    isSelected ? 'text-teal-100' : 'text-slate-400'
+                    isSelected ? 'text-teal-100' : 'text-slate-400 dark:text-slate-500'
                   }`}
                 >
                   {shortDate}
@@ -1561,10 +1592,10 @@ export function PlanTab({
                   isSelected
                     ? 'text-teal-100'
                     : isDone
-                      ? 'text-teal-700'
+                      ? 'text-teal-700 dark:text-teal-400'
                       : day.isRestDay
-                        ? 'text-slate-400'
-                        : 'text-slate-500'
+                        ? 'text-slate-400 dark:text-slate-500'
+                        : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
                 {isDone ? 'Xong' : day.isRestDay ? 'Nghỉ' : 'Tập'}
@@ -1575,11 +1606,13 @@ export function PlanTab({
       </div>
 
       {activeDay && (
-        <section className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 pb-4 border-b border-slate-100">
+        <SurfaceCard className="space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
             <div>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
-                <span className="font-semibold text-slate-800">{activeDay.dayLabel}</span>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                <span className="font-semibold text-slate-800 dark:text-slate-200">
+                  {activeDay.dayLabel}
+                </span>
                 {scheduledCalendarMap.get(activeDay.dayIndex)?.dateKey && (
                   <>
                     <span aria-hidden="true">·</span>
@@ -1604,23 +1637,27 @@ export function PlanTab({
                   {activeDay.estimatedMinutes} phút
                 </span>
               </div>
-              <h2 className="text-lg font-bold text-slate-900 mt-1">{activeDay.title}</h2>
-              <p className="text-xs text-slate-500 mt-0.5">Trọng tâm: {activeDay.focusArea}</p>
+              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 mt-1">
+                {activeDay.title}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Trọng tâm: {activeDay.focusArea}
+              </p>
             </div>
 
             <button
               type="button"
               disabled={togglingDayIndex === activeDay.dayIndex}
               onClick={() => onToggleDayComplete(resolvedPlan.id, activeDay.dayIndex)}
-              className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-all cursor-pointer disabled:opacity-60 ${
+              className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-all duration-150 cursor-pointer disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-teal-600 dark:focus-visible:outline-teal-400 ${
                 completedDays.includes(activeDay.dayIndex)
-                  ? 'bg-teal-50 text-teal-800 border border-teal-300'
-                  : 'bg-slate-900 text-white hover:bg-slate-800'
+                  ? 'bg-teal-50 dark:bg-teal-950/55 text-teal-800 dark:text-teal-200 border border-teal-300 dark:border-teal-700'
+                  : 'bg-slate-900 dark:bg-teal-600 text-white hover:bg-slate-800 dark:hover:bg-teal-500'
               }`}
             >
               {completedDays.includes(activeDay.dayIndex) ? (
                 <>
-                  <CheckCircle2 className="w-4 h-4 text-teal-700" />
+                  <CheckCircle2 className="w-4 h-4 text-teal-700 dark:text-teal-400" />
                   <span>Đã check-in ngày này</span>
                 </>
               ) : (
@@ -1633,58 +1670,58 @@ export function PlanTab({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs leading-relaxed">
-            <div className="rounded-xl bg-slate-50 border border-slate-100 p-3.5">
-              <p className="font-semibold text-slate-900">Khởi động</p>
-              <p className="text-slate-600 mt-1">{activeDay.warmup}</p>
+            <div className="rounded-xl bg-slate-50 dark:bg-[#1A2430] border border-slate-100 dark:border-slate-800 p-3.5">
+              <p className="font-semibold text-slate-900 dark:text-slate-100">Khởi động</p>
+              <p className="text-slate-600 dark:text-slate-300 mt-1">{activeDay.warmup}</p>
             </div>
-            <div className="rounded-xl bg-slate-50 border border-slate-100 p-3.5">
-              <p className="font-semibold text-slate-900">Giãn cơ cuối buổi</p>
-              <p className="text-slate-600 mt-1">{activeDay.cooldown}</p>
+            <div className="rounded-xl bg-slate-50 dark:bg-[#1A2430] border border-slate-100 dark:border-slate-800 p-3.5">
+              <p className="font-semibold text-slate-900 dark:text-slate-100">Giãn cơ cuối buổi</p>
+              <p className="text-slate-600 dark:text-slate-300 mt-1">{activeDay.cooldown}</p>
             </div>
           </div>
 
           <div>
             <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
-              <h3 className="text-sm font-bold text-slate-900">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                 {activeDay.isRestDay ? 'Hoạt động phục hồi gợi ý' : 'Danh sách bài tập tham khảo'}
               </h3>
               {!activeDay.isRestDay && (
-                <span className="text-[11px] text-slate-500">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
                   Check-in hiện áp dụng theo ngày (chưa theo dõi hoàn thành từng bài riêng lẻ)
                 </span>
               )}
             </div>
 
             {activeDay.exercises.length === 0 ? (
-              <p className="text-sm text-slate-600 bg-slate-50 rounded-xl p-4 border border-slate-100">
+              <p className="text-sm text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-[#1A2430] rounded-xl p-4 border border-slate-100 dark:border-slate-800">
                 Ngày nghỉ hoàn toàn để cơ bắp và hệ thần kinh phục hồi. Hãy ngủ đủ giấc và uống đủ nước.
               </p>
             ) : (
-              <div className="divide-y divide-slate-100 border border-slate-200/80 rounded-2xl overflow-hidden">
+              <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden">
                 {activeDay.exercises.map((ex, idx) => (
-                  <div key={`${ex.name}-${idx}`} className="p-4 bg-white">
+                  <div key={`${ex.name}-${idx}`} className="p-4 bg-white dark:bg-[#16202B]">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold text-slate-900">
-                          <span className="font-mono-num text-teal-700 mr-1.5">
+                        <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                          <span className="font-mono-num text-teal-700 dark:text-teal-400 mr-1.5">
                             0{idx + 1}.
                           </span>
                           {ex.name}
                         </p>
                       </div>
-                      <div className="text-right shrink-0 font-mono-num text-xs font-semibold text-slate-800">
+                      <div className="text-right shrink-0 font-mono-num text-xs font-semibold text-slate-800 dark:text-slate-200">
                         <span>{ex.sets}</span>
-                        <span className="mx-1 text-slate-400">·</span>
+                        <span className="mx-1 text-slate-400 dark:text-slate-500">·</span>
                         <span>{ex.repsOrDuration}</span>
                       </div>
                     </div>
 
-                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
                       {ex.restSeconds > 0 && (
                         <span className="font-mono-num">Nghỉ {ex.restSeconds} giây</span>
                       )}
                       {ex.restSeconds > 0 && <span aria-hidden="true">·</span>}
-                      <span className="text-slate-600">{ex.note}</span>
+                      <span className="text-slate-600 dark:text-slate-300">{ex.note}</span>
                     </div>
                   </div>
                 ))}
@@ -1692,11 +1729,11 @@ export function PlanTab({
             )}
           </div>
 
-          <div className="rounded-xl bg-amber-50/70 border border-amber-200/80 px-4 py-3 text-xs text-amber-950 leading-relaxed">
+          <div className="rounded-xl bg-amber-50/70 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/70 px-4 py-3 text-xs text-amber-950 dark:text-amber-100 leading-relaxed">
             <span className="font-semibold">Ghi chú an toàn buổi tập: </span>
             {activeDay.safetyNote}
           </div>
-        </section>
+        </SurfaceCard>
       )}
 
       <SmartwatchSyncPanel

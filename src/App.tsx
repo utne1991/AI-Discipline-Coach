@@ -1,7 +1,28 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { Bell, CalendarDays, Compass, LogOut, Target, UserRound } from 'lucide-react';
+import {
+  Bell,
+  CalendarDays,
+  Compass,
+  LogOut,
+  Maximize2,
+  Monitor,
+  Moon,
+  SlidersHorizontal,
+  Sun,
+  Target,
+  UserRound,
+} from 'lucide-react';
 import { auth, googleAuthProvider } from './lib/firebase.ts';
+import { useTheme } from './contexts/ThemeContext.tsx';
+import {
+  AlertBanner,
+  AppBootstrapSkeleton,
+  BottomSheet,
+  Button,
+  SegmentedControl,
+} from './components/ui/DesignSystem.tsx';
+import type { ThemeMode } from './lib/theme.ts';
 import {
   getBrowserTimezone,
   getCurrentHHMM,
@@ -88,7 +109,10 @@ export default function App() {
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
+  const { mode: themeMode, setMode: setThemeMode, isDark } = useTheme();
   const [activeTab, setActiveTab] = useState<AppTab>('today');
+  const [isTodayFocusMode, setIsTodayFocusMode] = useState(false);
+  const [isQuickSheetOpen, setIsQuickSheetOpen] = useState(false);
   const [isBootstrapping, setIsBootstrapping] = useState(false);
 
   const [savedProfile, setSavedProfile] = useState<ProfileData | null>(null);
@@ -753,10 +777,36 @@ export default function App() {
     }
   };
 
+  const isFocusModeActive =
+    isTodayFocusMode &&
+    activeTab === 'today' &&
+    Boolean(firebaseUser) &&
+    Boolean(latestPlan) &&
+    !isBootstrapping;
+
+  useEffect(() => {
+    if (activeTab !== 'today' || !latestPlan || !firebaseUser) {
+      setIsTodayFocusMode(false);
+    }
+  }, [activeTab, latestPlan, firebaseUser]);
+
+  useEffect(() => {
+    if (!isFocusModeActive) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsTodayFocusMode(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isFocusModeActive]);
+
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#F6F7F8] flex items-center justify-center px-4">
-        <div className="text-sm text-slate-600 font-medium">Đang khởi tạo ứng dụng...</div>
+      <div className="min-h-screen bg-[#F6F7F8] dark:bg-[#0B1117] text-slate-900 dark:text-slate-100 flex items-center justify-center px-4">
+        <div className="text-sm text-slate-600 dark:text-slate-400 font-medium">
+          Đang khởi tạo ứng dụng...
+        </div>
       </div>
     );
   }
@@ -773,117 +823,110 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F6F7F8] text-slate-900 pb-24">
-      <header className="sticky top-0 z-30 h-13 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
-        <div className="max-w-4xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4">
-          <span className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
-            AI Discipline Coach
-          </span>
+    <div
+      className={`min-h-screen bg-[#F6F7F8] dark:bg-[#0B1117] text-slate-900 dark:text-slate-100 transition-colors duration-200 ${
+        isFocusModeActive ? 'pb-28' : 'pb-24'
+      }`}
+    >
+      {!isFocusModeActive && (
+        <header className="sticky top-0 z-30 h-14 bg-white/90 dark:bg-[#0F1720]/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 transition-colors duration-200">
+          <div className="max-w-4xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4">
+            <span className="text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0">
+              AI Discipline Coach
+            </span>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
-            <button
-              type="button"
-              onClick={() => setActiveTab('today')}
-              className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                activeTab === 'today'
-                  ? 'border-teal-700 text-teal-800 font-semibold'
-                  : 'border-transparent text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Hôm nay
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('plan')}
-              className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                activeTab === 'plan'
-                  ? 'border-teal-700 text-teal-800 font-semibold'
-                  : 'border-transparent text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Lịch & Chiến lược
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('goal')}
-              className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                activeTab === 'goal'
-                  ? 'border-teal-700 text-teal-800 font-semibold'
-                  : 'border-transparent text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Mục tiêu
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('profile')}
-              className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                activeTab === 'profile'
-                  ? 'border-teal-700 text-teal-800 font-semibold'
-                  : 'border-transparent text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Hồ sơ
-            </button>
-          </nav>
+            <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
+              <button
+                type="button"
+                onClick={() => setActiveTab('today')}
+                className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                  activeTab === 'today'
+                    ? 'border-teal-700 dark:border-teal-400 text-teal-800 dark:text-teal-300 font-semibold'
+                    : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                }`}
+              >
+                Hôm nay
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('plan')}
+                className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                  activeTab === 'plan'
+                    ? 'border-teal-700 dark:border-teal-400 text-teal-800 dark:text-teal-300 font-semibold'
+                    : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                }`}
+              >
+                Lịch & Chiến lược
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('goal')}
+                className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                  activeTab === 'goal'
+                    ? 'border-teal-700 dark:border-teal-400 text-teal-800 dark:text-teal-300 font-semibold'
+                    : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                }`}
+              >
+                Mục tiêu
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('profile')}
+                className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                  activeTab === 'profile'
+                    ? 'border-teal-700 dark:border-teal-400 text-teal-800 dark:text-teal-300 font-semibold'
+                    : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                }`}
+              >
+                Hồ sơ
+              </button>
+            </nav>
 
-          <button
-            type="button"
-            onClick={handleSignOut}
-            className="min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Đăng xuất</span>
-          </button>
-        </div>
-      </header>
-
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 pt-5 pb-6 space-y-4">
-        {activeReminderBanner && (
-          <div
-            role="status"
-            className="rounded-2xl border border-teal-300 bg-teal-50 px-4 py-3 text-xs sm:text-sm font-medium text-teal-950 flex items-center justify-between gap-3"
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <Bell className="w-4 h-4 text-teal-700 shrink-0" />
-              <span>{activeReminderBanner}</span>
-            </div>
             <button
               type="button"
-              onClick={() => setActiveReminderBanner(null)}
-              className="text-xs underline shrink-0 cursor-pointer"
+              onClick={() => setIsQuickSheetOpen(true)}
+              aria-label="Mở bảng cài đặt hiển thị và tài khoản"
+              className="min-h-[44px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#121A23] hover:bg-slate-50 dark:hover:bg-[#1A2430] text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-teal-600 dark:focus-visible:outline-teal-400"
             >
-              Đóng
+              {isDark ? (
+                <Moon className="w-3.5 h-3.5 text-teal-400" />
+              ) : (
+                <SlidersHorizontal className="w-3.5 h-3.5 text-teal-700" />
+              )}
+              <span>Tùy chọn</span>
             </button>
           </div>
+        </header>
+      )}
+
+      <main
+        className={`max-w-4xl mx-auto px-4 sm:px-6 pb-6 space-y-4 ${
+          isFocusModeActive ? 'pt-0' : 'pt-5'
+        }`}
+      >
+        {!isFocusModeActive && activeReminderBanner && (
+          <AlertBanner
+            tone="success"
+            onDismiss={() => setActiveReminderBanner(null)}
+          >
+            <div className="flex items-center gap-2">
+              <Bell className="w-3.5 h-3.5 shrink-0" />
+              <span>{activeReminderBanner}</span>
+            </div>
+          </AlertBanner>
         )}
 
         {feedback && (
-          <div
-            role={feedback.type === 'error' ? 'alert' : 'status'}
-            className={`rounded-2xl border px-4 py-3 text-xs sm:text-sm font-medium flex items-center justify-between gap-3 ${
-              feedback.type === 'error'
-                ? 'bg-rose-50 border-rose-200 text-rose-900'
-                : 'bg-teal-50 border-teal-200 text-teal-900'
-            }`}
+          <AlertBanner
+            tone={feedback.type === 'error' ? 'danger' : 'success'}
+            onDismiss={() => setFeedback(null)}
           >
-            <span>{feedback.message}</span>
-            <button
-              type="button"
-              onClick={() => setFeedback(null)}
-              className="text-xs underline shrink-0 cursor-pointer"
-            >
-              Đóng
-            </button>
-          </div>
+            {feedback.message}
+          </AlertBanner>
         )}
 
         {isBootstrapping ? (
-          <div className="bg-white rounded-2xl border border-slate-200/90 p-8 text-center">
-            <p className="text-sm font-medium text-slate-600">
-              Đang tải hồ sơ và lịch tập của bạn...
-            </p>
-          </div>
+          <AppBootstrapSkeleton />
         ) : (
           <>
             {activeTab === 'today' && (
@@ -908,6 +951,8 @@ export default function App() {
                 onGoToPlan={() => setActiveTab('plan')}
                 onGoToGoal={() => setActiveTab('goal')}
                 onGoToProfile={() => setActiveTab('profile')}
+                isFocusMode={isFocusModeActive}
+                onToggleFocusMode={() => setIsTodayFocusMode((prev) => !prev)}
               />
             )}
 
@@ -990,64 +1035,140 @@ export default function App() {
         )}
       </main>
 
-      <nav
-        aria-label="Điều hướng chính"
-        className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe"
+      {!isFocusModeActive && (
+        <nav
+          aria-label="Điều hướng chính"
+          className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#0F1720]/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 pb-safe transition-colors duration-200"
+        >
+          <div className="max-w-4xl mx-auto grid grid-cols-4 h-16">
+            <button
+              type="button"
+              onClick={() => setActiveTab('today')}
+              className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+                activeTab === 'today'
+                  ? 'text-teal-700 dark:text-teal-400'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+              }`}
+            >
+              <Compass className="w-5 h-5" strokeWidth={activeTab === 'today' ? 2.4 : 1.8} />
+              <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap">
+                Hôm nay
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('plan')}
+              className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+                activeTab === 'plan'
+                  ? 'text-teal-700 dark:text-teal-400'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+              }`}
+            >
+              <CalendarDays className="w-5 h-5" strokeWidth={activeTab === 'plan' ? 2.4 : 1.8} />
+              <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap">
+                Chiến lược
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('goal')}
+              className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+                activeTab === 'goal'
+                  ? 'text-teal-700 dark:text-teal-400'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+              }`}
+            >
+              <Target className="w-5 h-5" strokeWidth={activeTab === 'goal' ? 2.4 : 1.8} />
+              <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap">
+                Mục tiêu
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('profile')}
+              className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+                activeTab === 'profile'
+                  ? 'text-teal-700 dark:text-teal-400'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+              }`}
+            >
+              <UserRound className="w-5 h-5" strokeWidth={activeTab === 'profile' ? 2.4 : 1.8} />
+              <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap">
+                Hồ sơ
+              </span>
+            </button>
+          </div>
+        </nav>
+      )}
+
+      <BottomSheet
+        open={isQuickSheetOpen}
+        onClose={() => setIsQuickSheetOpen(false)}
+        title="Hiển thị & Tùy chọn nhanh"
+        subtitle={
+          firebaseUser.email
+            ? `Đang đăng nhập · ${firebaseUser.email}`
+            : 'Cài đặt giao diện và thao tác nhanh trên di động'
+        }
+        footer={
+          <Button
+            variant="secondary"
+            size="lg"
+            fullWidth
+            onClick={() => {
+              setIsQuickSheetOpen(false);
+              void handleSignOut();
+            }}
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Đăng xuất tài khoản</span>
+          </Button>
+        }
       >
-        <div className="max-w-4xl mx-auto grid grid-cols-4 h-16">
-          <button
-            type="button"
-            onClick={() => setActiveTab('today')}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-              activeTab === 'today' ? 'text-teal-700' : 'text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <Compass className="w-5 h-5" strokeWidth={activeTab === 'today' ? 2.4 : 1.8} />
-            <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap">
-              Hôm nay
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('plan')}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-              activeTab === 'plan' ? 'text-teal-700' : 'text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <CalendarDays className="w-5 h-5" strokeWidth={activeTab === 'plan' ? 2.4 : 1.8} />
-            <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap">
-              Chiến lược
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('goal')}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-              activeTab === 'goal' ? 'text-teal-700' : 'text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <Target className="w-5 h-5" strokeWidth={activeTab === 'goal' ? 2.4 : 1.8} />
-            <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap">
-              Mục tiêu
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('profile')}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-              activeTab === 'profile' ? 'text-teal-700' : 'text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <UserRound className="w-5 h-5" strokeWidth={activeTab === 'profile' ? 2.4 : 1.8} />
-            <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap">
-              Hồ sơ
-            </span>
-          </button>
+        <div className="space-y-2">
+          <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+            Chế độ hiển thị (Sáng / Tối)
+          </p>
+          <SegmentedControl<ThemeMode>
+            ariaLabel="Chọn chế độ giao diện Sáng, Tối hoặc theo hệ thống"
+            value={themeMode}
+            onChange={setThemeMode}
+            fullWidth
+            options={[
+              { value: 'light', label: 'Sáng', icon: <Sun className="w-3.5 h-3.5" /> },
+              { value: 'dark', label: 'Tối', icon: <Moon className="w-3.5 h-3.5" /> },
+              { value: 'system', label: 'Hệ thống', icon: <Monitor className="w-3.5 h-3.5" /> },
+            ]}
+          />
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+            Tự động đồng bộ màu nền, độ tương phản văn bản và biểu đồ theo lựa chọn của bạn.
+          </p>
         </div>
-      </nav>
+
+        {latestPlan && (
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+            <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Thao tác nhanh buổi tập
+            </p>
+            <Button
+              variant="primary"
+              size="lg"
+              fullWidth
+              onClick={() => {
+                setIsQuickSheetOpen(false);
+                setActiveTab('today');
+                setIsTodayFocusMode(true);
+              }}
+            >
+              <Maximize2 className="w-4 h-4" />
+              <span>Vào Chế độ tập trung ngay</span>
+            </Button>
+          </div>
+        )}
+      </BottomSheet>
     </div>
   );
 }

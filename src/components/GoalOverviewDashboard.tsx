@@ -10,6 +10,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { useTheme } from '../contexts/ThemeContext.tsx';
 import type { DailyGoalData } from '../lib/dailyGoal.ts';
 import {
   calculateCompletedExercisesByWeekday,
@@ -19,6 +20,7 @@ import {
   type WeekdayExercisePoint,
 } from '../lib/overallProgress.ts';
 import type { WorkoutPlanData } from '../shared/types.ts';
+import { Button, EmptyState, SegmentedControl, SurfaceCard } from './ui/DesignSystem.tsx';
 
 interface GoalOverviewDashboardProps {
   planHistory: WorkoutPlanData[];
@@ -45,16 +47,16 @@ function WeekdayExercisesTooltip({
   }
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm text-xs">
-      <p className="font-semibold text-slate-900">{point.fullLabel}</p>
+    <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#121A23] px-3 py-2 shadow-md text-xs">
+      <p className="font-semibold text-slate-900 dark:text-slate-100">{point.fullLabel}</p>
       {scope === 'latest' && point.isRestDay ? (
-        <p className="text-slate-500 mt-1">Ngày nghỉ phục hồi theo lịch</p>
+        <p className="text-slate-500 dark:text-slate-400 mt-1">Ngày nghỉ phục hồi theo lịch</p>
       ) : (
         <>
-          <p className="font-mono-num font-semibold text-teal-700 mt-1">
+          <p className="font-mono-num font-semibold text-teal-700 dark:text-teal-400 mt-1">
             Hoàn thành: {point.completedExercises} bài tập
           </p>
-          <p className="font-mono-num text-slate-500 mt-0.5">
+          <p className="font-mono-num text-slate-500 dark:text-slate-400 mt-0.5">
             Kế hoạch: {point.plannedExercises} bài tập
             {point.checkedInSessions > 0 ? ` · ${point.checkedInSessions} buổi đã check-in` : ''}
           </p>
@@ -80,12 +82,12 @@ function PlanTrendTooltip({
   }
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm text-xs">
-      <p className="font-semibold text-slate-900">{point.label}</p>
-      <p className="font-mono-num font-semibold text-teal-600 mt-1">
+    <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#121A23] px-3 py-2 shadow-md text-xs">
+      <p className="font-semibold text-slate-900 dark:text-slate-100">{point.label}</p>
+      <p className="font-mono-num font-semibold text-teal-700 dark:text-teal-400 mt-1">
         Hoàn thành: {point.completionRate}%
       </p>
-      <p className="font-mono-num text-slate-500 mt-0.5">
+      <p className="font-mono-num text-slate-500 dark:text-slate-400 mt-0.5">
         {point.checkedInWorkoutDays}/{point.totalWorkoutDays} ngày tập chính đã check-in
       </p>
     </div>
@@ -98,6 +100,7 @@ export function GoalOverviewDashboard({
   goalDurationWeeks,
   onGoToPlan,
 }: GoalOverviewDashboardProps) {
+  const { chartPalette } = useTheme();
   const [weekdayScope, setWeekdayScope] = useState<WeekdayChartScope>('latest');
 
   const metrics = useMemo(
@@ -116,10 +119,7 @@ export function GoalOverviewDashboard({
   );
 
   const yAxisMax = useMemo(() => {
-    const maxVal = Math.max(
-      ...weeklyExercises.days.map((d) => d.completedExercises),
-      0
-    );
+    const maxVal = Math.max(...weeklyExercises.days.map((d) => d.completedExercises), 0);
     return maxVal > 0 ? Math.max(4, Math.ceil(maxVal * 1.2)) : 4;
   }, [weeklyExercises.days]);
 
@@ -137,17 +137,14 @@ export function GoalOverviewDashboard({
   }
 
   return (
-    <section
-      aria-label="Bảng điều khiển tiến độ kỷ luật tổng thể"
-      className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6"
-    >
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-slate-100">
+    <SurfaceCard ariaLabel="Bảng điều khiển tiến độ kỷ luật tổng thể">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
         <div className="flex items-start gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center shrink-0 mt-0.5">
+          <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0 mt-0.5">
             <TrendingUp className="w-4 h-4" />
           </div>
           <div>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
               <span>Tổng quan phát triển cá nhân</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono-num">Lộ trình {metrics.targetWeeks} tuần</span>
@@ -158,51 +155,49 @@ export function GoalOverviewDashboard({
                 </>
               )}
             </div>
-            <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
+            <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 tracking-tight">
               Tiến độ kỷ luật tổng thể
             </h2>
           </div>
         </div>
 
         {onGoToPlan && metrics.totalPlansCount > 0 && (
-          <button
-            type="button"
-            onClick={onGoToPlan}
-            className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
-          >
+          <Button variant="secondary" size="md" onClick={onGoToPlan}>
             <span>Mở lịch tập tuần</span>
             <ArrowRight className="w-3.5 h-3.5" />
-          </button>
+          </Button>
         )}
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-100 py-4 border-b border-slate-100 gap-3 sm:gap-0">
+      <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-100 dark:divide-slate-800 py-4 border-b border-slate-100 dark:border-slate-800 gap-3 sm:gap-0">
         <div className="sm:pr-4">
-          <p className="text-xs text-slate-500">Số tuần đã duy trì kỷ luật</p>
-          <p className="mt-1 text-xl sm:text-2xl font-mono-num font-bold text-teal-600">
+          <p className="text-xs text-slate-500 dark:text-slate-400">Số tuần đã duy trì kỷ luật</p>
+          <p className="mt-1 text-xl sm:text-2xl font-mono-num font-bold text-teal-700 dark:text-teal-400">
             {metrics.disciplinedWeeksCount}/{metrics.targetWeeks} tuần
           </p>
-          <p className="mt-0.5 text-xs font-mono-num text-slate-500">
+          <p className="mt-0.5 text-xs font-mono-num text-slate-500 dark:text-slate-400">
             Chuỗi {metrics.consecutiveDisciplinedWeeks} tuần liên tiếp · Đạt {metrics.goalWeekProgressPercent}%
           </p>
         </div>
 
         <div className="pt-3 sm:pt-0 sm:px-4">
-          <p className="text-xs text-slate-500">Tỷ lệ hoàn thành bài tập trung bình</p>
-          <p className="mt-1 text-xl sm:text-2xl font-mono-num font-bold text-slate-900">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Tỷ lệ hoàn thành bài tập trung bình
+          </p>
+          <p className="mt-1 text-xl sm:text-2xl font-mono-num font-bold text-slate-900 dark:text-slate-100">
             {metrics.averageWorkoutCompletionRate}%
           </p>
-          <p className="mt-0.5 text-xs font-mono-num text-slate-500">
+          <p className="mt-0.5 text-xs font-mono-num text-slate-500 dark:text-slate-400">
             {metrics.totalCheckedInWorkoutDays}/{metrics.totalPlannedWorkoutDays} ngày tập chính đã check-in
           </p>
         </div>
 
         <div className="pt-3 sm:pt-0 sm:pl-4">
-          <p className="text-xs text-slate-500">Mục tiêu nhỏ đã hoàn thành</p>
-          <p className="mt-1 text-xl sm:text-2xl font-mono-num font-bold text-slate-900">
+          <p className="text-xs text-slate-500 dark:text-slate-400">Mục tiêu nhỏ đã hoàn thành</p>
+          <p className="mt-1 text-xl sm:text-2xl font-mono-num font-bold text-slate-900 dark:text-slate-100">
             {metrics.completedDailyGoalsCount} mục tiêu
           </p>
-          <p className="mt-0.5 text-xs font-mono-num text-slate-500">
+          <p className="mt-0.5 text-xs font-mono-num text-slate-500 dark:text-slate-400">
             {metrics.dailyGoalCompletionRate}% mục tiêu đã đặt · Chuỗi {metrics.currentDailyStreak} ngày
           </p>
         </div>
@@ -211,10 +206,10 @@ export function GoalOverviewDashboard({
       <div className="pt-4 space-y-5">
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="font-medium text-slate-700">
+            <span className="font-medium text-slate-700 dark:text-slate-300">
               Tiến độ hoàn thành lộ trình {metrics.targetWeeks} tuần
             </span>
-            <span className="font-mono-num font-semibold text-teal-700">
+            <span className="font-mono-num font-semibold text-teal-700 dark:text-teal-400">
               {metrics.goalWeekProgressPercent}%
             </span>
           </div>
@@ -224,10 +219,10 @@ export function GoalOverviewDashboard({
             aria-valuenow={metrics.goalWeekProgressPercent}
             aria-valuemin={0}
             aria-valuemax={100}
-            className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden"
+            className="h-2.5 w-full rounded-full bg-slate-100 dark:bg-[#1A2430] overflow-hidden"
           >
             <div
-              className="h-full w-full origin-left rounded-full bg-teal-600 transition-transform duration-200 ease-out"
+              className="h-full w-full origin-left rounded-full bg-teal-600 dark:bg-teal-500 transition-transform duration-200 ease-out"
               style={{ transform: `scaleX(${metrics.goalWeekProgressPercent / 100})` }}
             />
           </div>
@@ -235,15 +230,14 @@ export function GoalOverviewDashboard({
 
         {planHistory.length > 0 ? (
           <>
-            {/* Recharts Bar Chart: Completed exercises by day of week (T2 -> CN) */}
-            <div className="pt-4 border-t border-slate-100">
+            <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 mb-3">
                 <div>
-                  <h3 className="text-sm font-semibold text-slate-900">
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                     Số bài tập hoàn thành theo từng ngày trong tuần
                   </h3>
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 mt-0.5">
-                    <span className="font-mono-num text-slate-700 font-medium">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    <span className="font-mono-num text-slate-700 dark:text-slate-200 font-medium">
                       {weeklyExercises.totalCompletedExercises}/{weeklyExercises.totalPlannedExercises} bài tập
                     </span>
                     {weeklyExercises.peakDay ? (
@@ -263,47 +257,32 @@ export function GoalOverviewDashboard({
                 </div>
 
                 {planHistory.length > 1 && (
-                  <div
-                    role="group"
-                    aria-label="Phạm vi thống kê bài tập theo thứ trong tuần"
-                    className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 self-start sm:self-auto shrink-0"
-                  >
-                    <button
-                      type="button"
-                      aria-pressed={weekdayScope === 'latest'}
-                      onClick={() => setWeekdayScope('latest')}
-                      className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-teal-700 ${
-                        weekdayScope === 'latest'
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      Tuần gần nhất
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={weekdayScope === 'all'}
-                      onClick={() => setWeekdayScope('all')}
-                      className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-teal-700 ${
-                        weekdayScope === 'all'
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      Tất cả ({planHistory.length} lịch)
-                    </button>
-                  </div>
+                  <SegmentedControl<WeekdayChartScope>
+                    ariaLabel="Phạm vi thống kê bài tập theo thứ trong tuần"
+                    value={weekdayScope}
+                    onChange={setWeekdayScope}
+                    options={[
+                      { value: 'latest', label: 'Tuần gần nhất' },
+                      { value: 'all', label: `Tất cả (${planHistory.length} lịch)` },
+                    ]}
+                  />
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 mb-2 text-[11px] text-slate-600">
+              <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 mb-2 text-[11px] text-slate-600 dark:text-slate-400">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-xs bg-teal-600 inline-block" aria-hidden="true" />
+                  <span
+                    className="w-2.5 h-2.5 rounded-xs bg-teal-600 dark:bg-teal-500 inline-block"
+                    aria-hidden="true"
+                  />
                   <span>Bài tập trong buổi đã check-in</span>
                 </span>
                 {weeklyExercises.peakDay && (
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-xs bg-teal-800 inline-block" aria-hidden="true" />
+                    <span
+                      className="w-2.5 h-2.5 rounded-xs bg-teal-800 dark:bg-teal-300 inline-block"
+                      aria-hidden="true"
+                    />
                     <span>Ngày nỗ lực cao nhất</span>
                   </span>
                 )}
@@ -319,29 +298,33 @@ export function GoalOverviewDashboard({
                     margin={{ top: 8, right: 8, left: -20, bottom: 0 }}
                     barSize={30}
                   >
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      vertical={false}
+                      stroke={chartPalette.gridStroke}
+                    />
                     <XAxis
                       dataKey="shortLabel"
-                      tick={{ fontSize: 12, fill: '#475569' }}
+                      tick={{ fontSize: 12, fill: chartPalette.axisTick }}
                       axisLine={false}
                       tickLine={false}
                     />
                     <YAxis
                       allowDecimals={false}
                       domain={[0, yAxisMax]}
-                      tick={{ fontSize: 11, fill: '#64748b' }}
+                      tick={{ fontSize: 11, fill: chartPalette.axisTickMuted }}
                       axisLine={false}
                       tickLine={false}
                     />
                     <Tooltip
                       content={<WeekdayExercisesTooltip scope={weekdayScope} />}
-                      cursor={{ fill: '#f8fafc' }}
+                      cursor={{ fill: chartPalette.cursorFill }}
                     />
                     <Bar
                       dataKey="completedExercises"
                       name="Bài tập hoàn thành"
                       radius={[6, 6, 0, 0]}
-                      background={{ fill: '#f8fafc', radius: 6 }}
+                      background={{ fill: chartPalette.barTrackFill, radius: 6 }}
                     >
                       {weeklyExercises.days.map((entry) => {
                         const isPeak =
@@ -349,10 +332,10 @@ export function GoalOverviewDashboard({
                           entry.dayIndex === weeklyExercises.peakDay.dayIndex &&
                           entry.completedExercises > 0;
                         const fill = isPeak
-                          ? '#115e59'
+                          ? chartPalette.barPeak
                           : entry.completedExercises > 0
-                            ? '#0d9488'
-                            : '#cbd5e1';
+                            ? chartPalette.barPrimary
+                            : chartPalette.barEmpty;
                         return <Cell key={`weekday-cell-${entry.dayIndex}`} fill={fill} />;
                       })}
                     </Bar>
@@ -361,21 +344,23 @@ export function GoalOverviewDashboard({
               </div>
 
               {weeklyExercises.totalCompletedExercises === 0 && (
-                <p className="mt-2 text-xs text-slate-500">
+                <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
                   Hãy check-in buổi tập đầu tiên tại tab Hôm nay hoặc Lịch tập tuần để các cột nỗ lực theo ngày được cập nhật.
                 </p>
               )}
             </div>
 
-            {/* Existing weekly plan completion rate chart */}
             {metrics.planTrend.length > 0 && (
-              <div className="pt-4 border-t border-slate-100">
+              <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                  <p className="text-xs font-medium text-slate-600">
+                  <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
                     Tỷ lệ check-in ngày tập chính qua các lịch tuần (%)
                   </p>
-                  <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
-                    <span className="w-2.5 h-2.5 rounded-xs bg-teal-600 inline-block" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-400">
+                    <span
+                      className="w-2.5 h-2.5 rounded-xs bg-teal-600 dark:bg-teal-500 inline-block"
+                      aria-hidden="true"
+                    />
                     <span>Tỷ lệ check-in (%)</span>
                   </span>
                 </div>
@@ -386,26 +371,33 @@ export function GoalOverviewDashboard({
                       margin={{ top: 8, right: 8, left: -18, bottom: 0 }}
                       barSize={28}
                     >
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        vertical={false}
+                        stroke={chartPalette.gridStroke}
+                      />
                       <XAxis
                         dataKey="label"
-                        tick={{ fontSize: 12, fill: '#64748b' }}
+                        tick={{ fontSize: 12, fill: chartPalette.axisTickMuted }}
                         axisLine={false}
                         tickLine={false}
                       />
                       <YAxis
                         allowDecimals={false}
                         domain={[0, 100]}
-                        tick={{ fontSize: 11, fill: '#64748b' }}
+                        tick={{ fontSize: 11, fill: chartPalette.axisTickMuted }}
                         axisLine={false}
                         tickLine={false}
                         unit="%"
                       />
-                      <Tooltip content={<PlanTrendTooltip />} cursor={{ fill: '#f8fafc' }} />
+                      <Tooltip
+                        content={<PlanTrendTooltip />}
+                        cursor={{ fill: chartPalette.cursorFill }}
+                      />
                       <Bar
                         dataKey="completionRate"
                         name="Tỷ lệ check-in"
-                        fill="#0d9488"
+                        fill={chartPalette.barPrimary}
                         radius={[6, 6, 0, 0]}
                       />
                     </BarChart>
@@ -415,18 +407,21 @@ export function GoalOverviewDashboard({
             )}
           </>
         ) : (
-          <div className="rounded-xl bg-slate-50 border border-slate-200/70 px-4 py-3 text-xs text-slate-600 leading-relaxed">
-            Chưa có dữ liệu lịch tập tuần nào. Hãy hoàn tất thiết lập mục tiêu bên dưới và tạo lịch Tuần 1 để theo dõi biểu đồ bài tập hoàn thành theo từng ngày trong tuần.
-          </div>
+          <EmptyState
+            title="Chưa có dữ liệu lịch tập tuần"
+            description="Hãy hoàn tất thiết lập mục tiêu bên dưới và tạo lịch Tuần 1 để theo dõi biểu đồ bài tập hoàn thành theo từng ngày trong tuần."
+          />
         )}
 
-        <div className="pt-3 border-t border-slate-100 space-y-1">
-          <p className="text-xs text-slate-700 leading-relaxed">{disciplineSummaryText}</p>
-          <p className="text-[11px] text-slate-500 leading-relaxed">
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-1">
+          <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+            {disciplineSummaryText}
+          </p>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
             Lưu ý đo lường: Số bài tập theo ngày và tỷ lệ hoàn thành trung bình được tổng hợp từ các ngày tập chính đã check-in (ghi nhận ở cấp buổi/ngày, chưa theo dõi hoàn thành từng hiệp lẻ).
           </p>
         </div>
       </div>
-    </section>
+    </SurfaceCard>
   );
 }
