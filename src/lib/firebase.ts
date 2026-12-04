@@ -14,8 +14,8 @@ export const GOOGLE_DRIVE_SCOPES = ['https://www.googleapis.com/auth/drive.file'
 
 const app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
 export const auth = getAuth(app);
-// Kept exported for backward compatibility with existing repository modules; live app stores user data in Google Drive.
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+// Kept exported only for legacy repository/test compatibility; live app stores zero user data in Firestore.
+export const db = getFirestore(app);
 
 export const googleAuthProvider = new GoogleAuthProvider();
 for (const scope of GOOGLE_DRIVE_SCOPES) {
@@ -35,6 +35,37 @@ export function clearDriveAccessToken(): void {
   cachedDriveAccessToken = null;
 }
 
+export function formatGoogleAuthError(error: unknown): string {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code ?? '')
+      : '';
+  const rawMessage = error instanceof Error ? error.message : String(error ?? '');
+
+  if (code === 'auth/unauthorized-domain' || rawMessage.includes('unauthorized-domain')) {
+    const currentHost =
+      typeof window !== 'undefined' ? window.location.hostname : 'tên miền hiện tại';
+    return `Tên miền "${currentHost}" chưa nằm trong danh sách Authorized Domains của dự án Firebase (${firebaseConfig.projectId}). Hãy thêm tên miền này trong Firebase Console → Authentication → Settings → Authorized domains, hoặc dùng Chế độ Cục bộ bên dưới để trải nghiệm ngay.`;
+  }
+
+  if (code === 'auth/popup-blocked') {
+    return 'Trình duyệt đã chặn cửa sổ đăng nhập Google. Vui lòng cho phép popup cho trang này rồi bấm đăng nhập lại.';
+  }
+
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return 'Cửa sổ đăng nhập Google đã được đóng trước khi hoàn tất. Nếu Google báo "Ứng dụng chưa được xác minh / chưa cấp phép", hãy chọn "Nâng cao → Đi tới ứng dụng" hoặc thêm email của bạn vào mục Test users trong Google Cloud Console (OAuth consent screen).';
+  }
+
+  if (code === 'auth/operation-not-allowed') {
+    return `Đăng nhập Google chưa được bật trong Firebase Authentication cho dự án ${firebaseConfig.projectId}.`;
+  }
+
+  return (
+    rawMessage ||
+    'Không thể đăng nhập bằng Google. Nếu Google thông báo ứng dụng chưa được cấp phép, hãy kiểm tra mục Test users trên OAuth Consent Screen hoặc sử dụng Chế độ Cục bộ bên dưới.'
+  );
+}
+
 export function initDriveAuth(callbacks: {
   onAuthReady: (state: { user: User | null; accessToken: string | null }) => void;
 }) {
@@ -48,7 +79,6 @@ export function initDriveAuth(callbacks: {
     if (cachedDriveAccessToken) {
       callbacks.onAuthReady({ user, accessToken: cachedDriveAccessToken });
     } else if (!isSigningIn) {
-      // User session persisted by Firebase Auth across page reload, but Drive OAuth token is in-memory only.
       callbacks.onAuthReady({ user, accessToken: null });
     }
   });
@@ -61,7 +91,7 @@ export async function signInWithGoogleDrive(): Promise<{ user: User; accessToken
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
       throw new Error(
-        'Không nhận được quyền truy cập Google Drive từ phiên đăng nhập. Vui lòng thử lại và đồng ý quyền lưu tệp Google Drive.'
+        'Không nhận được quyền lưu tệp Google Drive từ phiên đăng nhập. Vui lòng thử lại và tích chọn quyền truy cập Google Drive.'
       );
     }
     cachedDriveAccessToken = credential.accessToken;

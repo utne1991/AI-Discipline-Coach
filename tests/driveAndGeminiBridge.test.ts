@@ -11,7 +11,8 @@ import {
   buildPersonalGeminiStrategyPrompt,
   parsePersonalGeminiStrategyReply,
 } from '../src/lib/personalGeminiBridge.ts';
-import { generateWeekOnePlan } from '../src/services/aiStrategy.ts';
+import { buildClientBaselinePlan } from '../src/lib/localPlanGenerator.ts';
+import { generateMockWeekOneStrategy } from '../src/services/aiStrategy.ts';
 import type { GoalData, ProfileData } from '../src/shared/types.ts';
 
 const SAMPLE_PROFILE: ProfileData = {
@@ -32,7 +33,7 @@ const SAMPLE_GOAL: GoalData = {
   goalType: 'endurance',
   durationWeeks: 8,
   measurableGoal: {
-    metricKey: 'running_5k',
+    metricKey: 'run_distance_km',
     targetLabel: 'Chạy liên tục 5km đều đặn',
     currentValue: 2,
     targetValue: 5,
@@ -68,12 +69,17 @@ test('buildGeminiContextMarkdown and buildPersonalGeminiStrategyPrompt exclude P
   assert.ok(drivePrompt.includes('@Google Drive'));
 });
 
-test('parsePersonalGeminiStrategyReply imports valid fenced JSON from gemini.google.com and runs safety validation', async () => {
-  const generated = await generateWeekOnePlan({
-    profile: SAMPLE_PROFILE,
-    goal: SAMPLE_GOAL,
-    aiProviderOverride: 'mock',
+test('parsePersonalGeminiStrategyReply imports valid fenced JSON from gemini.google.com and runs safety validation', () => {
+  const baseline = buildClientBaselinePlan(SAMPLE_PROFILE, SAMPLE_GOAL, {
+    versionNumber: 1,
+    parentPlanId: null,
+    revisionReason: 'Khởi tạo thử nghiệm',
   });
+  assert.equal(baseline.scheduleJson.length, 7);
+  assert.equal(baseline.isSimulated, true);
+  assert.ok(baseline.strategyV2);
+
+  const generated = generateMockWeekOneStrategy(SAMPLE_PROFILE, SAMPLE_GOAL);
 
   const markdownPlan = buildPlanMarkdownDocument({
     id: 1,
@@ -82,12 +88,12 @@ test('parsePersonalGeminiStrategyReply imports valid fenced JSON from gemini.goo
     sports: ['home_workout', 'running'],
     goalType: 'endurance',
     durationWeeks: 8,
-    strategySummary: generated.payload.strategySummary,
-    safetyAlert: generated.payload.safetyAlert,
+    strategySummary: generated.strategySummary,
+    safetyAlert: generated.safetyAlert,
     cautiousMode: false,
     cautionReasons: [],
-    coachPrinciples: generated.payload.coachPrinciples,
-    scheduleJson: generated.payload.days,
+    coachPrinciples: generated.coachPrinciples,
+    scheduleJson: generated.schedule,
     completedDays: [],
     createdAt: '2026-12-01T00:00:00.000Z',
   });
@@ -96,7 +102,16 @@ test('parsePersonalGeminiStrategyReply imports valid fenced JSON from gemini.goo
   const replyText = [
     'Dưới đây là chiến lược dành riêng cho bạn:',
     '```json',
-    JSON.stringify(generated.payload, null, 2),
+    JSON.stringify(
+      {
+        strategySummary: generated.strategySummary,
+        safetyAlert: generated.safetyAlert,
+        coachPrinciples: generated.coachPrinciples,
+        days: generated.schedule,
+      },
+      null,
+      2
+    ),
     '```',
   ].join('\n');
 

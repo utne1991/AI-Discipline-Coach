@@ -3,7 +3,7 @@ import {
   normalizeSchedulePreferences,
   normalizeSportsList,
 } from '../services/strategyEngineV2.ts';
-import { validateWeekOneStrategy } from '../services/strategyValidator.ts';
+import { validateWorkoutStrategy } from '../services/strategyValidator.ts';
 import {
   EQUIPMENT_LABELS,
   FITNESS_LEVEL_LABELS,
@@ -13,12 +13,19 @@ import {
   evaluateSafetyProfile,
   type GoalData,
   type ProfileData,
-  type WeekOneStrategyPayload,
+  type WorkoutDay,
   type WorkoutPlanData,
 } from '../shared/types.ts';
 import { DRIVE_GEMINI_CONTEXT_FILENAME, DRIVE_ROOT_FOLDER_NAME } from './googleDriveStorage.ts';
 
 export const GEMINI_WEB_APP_URL = 'https://gemini.google.com/app';
+
+interface ParsedGeminiStrategyPayload {
+  strategySummary: string;
+  safetyAlert: string;
+  coachPrinciples: string[];
+  days: WorkoutDay[];
+}
 
 /**
  * Generates a privacy-minimized prompt (zero PII: never includes fullName or email)
@@ -81,7 +88,7 @@ export function buildPersonalGeminiStrategyPrompt(
     revisionReason?.trim() ? `- Yêu cầu điều chỉnh phiên bản này: ${revisionReason.trim()}` : '',
     '',
     '### Yêu cầu định dạng đầu ra để nhập tự động về AI Discipline Coach:',
-    'Sau phần tư vấn ngắn gọn, hãy trả về ĐÚNG 1 khối mã ```json ... ``` theo đúng cấu trúc sau (đủ 7 ngày dayIndex từ 1 đến 7, đúng số buổi tập chính, intensity chỉ dùng "Thấp", "Trung bình", hoặc "Cao"; nếu chế độ thận trọng = CÓ thì KHÔNG dùng cường độ "Cao" và không kê bài bật nhảy/va đập mạnh):',
+    'Sau phần tư vấn ngắn gọn, hãy trả về ĐÚNG 1 khối mã ```json ... ``` theo đúng cấu trúc sau (đủ 7 ngày dayIndex từ 1 đến 7, đúng số buổi tập chính, intensity chỉ dùng "Nhẹ", "Trung bình", hoặc "Cao"; nếu chế độ thận trọng = CÓ thì KHÔNG dùng cường độ "Cao" và không kê bài bật nhảy/va đập mạnh):',
     '```json',
     JSON.stringify(
       {
@@ -96,7 +103,7 @@ export function buildPersonalGeminiStrategyPrompt(
             focusArea: 'Nhóm cơ hoặc mục tiêu buổi tập',
             isRestDay: false,
             estimatedMinutes: Math.min(45, schedulePrefs.minutesPerSessionBudget),
-            intensity: safety.cautiousMode ? 'Thấp' : 'Trung bình',
+            intensity: safety.cautiousMode ? 'Nhẹ' : 'Trung bình',
             warmup: 'Khởi động khớp 5 phút',
             exercises: [
               {
@@ -204,30 +211,29 @@ export function parsePersonalGeminiStrategyReply(
     healthNotes: profile.healthNotes,
   });
 
-  const validation = validateWeekOneStrategy(parsed, {
-    profile,
-    goal,
-    safetyProfile,
-  });
+  const validation = validateWorkoutStrategy(parsed, profile, goal);
 
   if (!validation.valid) {
     return {
       ok: false,
       errors: [
         'Kế hoạch từ Gemini chưa vượt qua Bộ kiểm định an toàn độc lập:',
-        ...validation.violations,
+        ...validation.errors,
       ],
     };
   }
 
-  const payload = parsed as WeekOneStrategyPayload;
+  const payload = parsed as ParsedGeminiStrategyPayload;
   const sports = normalizeSportsList(goal.sport, goal.sports);
+  const normalizedDays =
+    validation.normalizedDays.length === 7
+      ? validation.normalizedDays
+      : [...payload.days].sort((a, b) => a.dayIndex - b.dayIndex);
+
   const strategyV2 = buildStrategyV2Blueprint({
     profile,
     goal: { ...goal, sport: sports[0], sports },
-    safetyProfile,
-    weekOneDays: payload.days,
-    strategySummary: payload.strategySummary,
+    schedule: normalizedDays,
   });
 
   const plan: WorkoutPlanData = {
@@ -242,7 +248,7 @@ export function parsePersonalGeminiStrategyReply(
     cautiousMode: safetyProfile.cautiousMode,
     cautionReasons: safetyProfile.cautionReasons,
     coachPrinciples: payload.coachPrinciples,
-    scheduleJson: [...payload.days].sort((a, b) => a.dayIndex - b.dayIndex),
+    scheduleJson: normalizedDays,
     completedDays: [],
     aiProvider: 'gemini',
     isSimulated: false,
@@ -258,6 +264,6 @@ export function parsePersonalGeminiStrategyReply(
   return {
     ok: true,
     plan,
-    warnings: [],
+    warnings: validation.warnings,
   };
 }

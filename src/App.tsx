@@ -1,19 +1,44 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
 import {
   Bell,
   CalendarDays,
   Compass,
+  ExternalLink,
+  FolderOpen,
+  HardDrive,
   LogOut,
   Maximize2,
   Monitor,
   Moon,
   SlidersHorizontal,
+  Sparkles,
   Sun,
   Target,
   UserRound,
 } from 'lucide-react';
-import { auth, googleAuthProvider } from './lib/firebase.ts';
+import {
+  clearDriveAccessToken,
+  formatGoogleAuthError,
+  initDriveAuth,
+  signInWithGoogleDrive,
+  signOutGoogleDrive,
+} from './lib/firebase.ts';
+import {
+  createEmptyDriveVaultState,
+  deleteDriveFile,
+  ensureDriveWorkspaceFolders,
+  listDriveProgressImages,
+  loadDriveVaultState,
+  saveDriveVaultState,
+  savePlanMarkdownToDrive,
+  uploadDriveProgressImage,
+  type DriveProgressImage,
+  type DriveVaultState,
+  type DriveWorkspaceFolders,
+} from './lib/googleDriveStorage.ts';
+import { buildClientBaselinePlan } from './lib/localPlanGenerator.ts';
+import { GEMINI_WEB_APP_URL } from './lib/personalGeminiBridge.ts';
 import { useTheme } from './contexts/ThemeContext.tsx';
 import {
   AlertBanner,
@@ -32,20 +57,20 @@ import {
   sendBrowserWorkoutNotification,
   type BrowserNotificationPermission,
 } from './lib/browserReminder.ts';
+import { DEFAULT_REMINDER_SETTINGS, type ReminderSettings } from './lib/firestoreReminder.ts';
+import { getCurrentMonthKey, getTodayDateKey, type DailyGoalData } from './lib/dailyGoal.ts';
 import {
-  DEFAULT_REMINDER_SETTINGS,
-  saveUserReminderSettings,
-  subscribeUserReminderSettings,
-  type ReminderSettings,
-} from './lib/firestoreReminder.ts';
-import { firestoreClientRepository } from './repositories/firestoreClientRepository.ts';
-import { getTodayDateKey, type DailyGoalData } from './lib/dailyGoal.ts';
-import type { SmartwatchConnectionData } from './lib/smartwatch.ts';
+  DEFAULT_SMARTWATCH_CONNECTION,
+  sanitizeSmartwatchConnection,
+  type SmartwatchConnectionData,
+} from './lib/smartwatch.ts';
 import { AuthGate } from './components/AuthGate.tsx';
 import { TodayTab } from './components/TodayTab.tsx';
 import { ProfileTab } from './components/ProfileTab.tsx';
 import { GoalTab } from './components/GoalTab.tsx';
 import { PlanTab } from './components/PlanTab.tsx';
+import { DriveVaultPanel } from './components/DriveVaultPanel.tsx';
+import { PersonalGeminiBridge } from './components/PersonalGeminiBridge.tsx';
 import { buildDefaultGoalForSprint2 } from './services/strategyEngineV2.ts';
 import {
   CONSENT_POLICY_VERSION,
@@ -58,7 +83,8 @@ import {
 
 type AppTab = 'today' | 'plan' | 'goal' | 'profile';
 
-const HERO_IMAGE_PATH = '/src/assets/images/coach_hero_athlete_1795513970914.jpg';
+const HERO_IMAGE_PATH = '/src/assets/images/hero_running_dawn_1796129436442.jpg';
+const LOCAL_VAULT_STORAGE_KEY = 'adc_zero_server_local_vault_v1';
 
 const DEFAULT_PROFILE: ProfileData = {
   fullName: '',
@@ -85,29 +111,58 @@ const DEFAULT_CONSENT: ConsentRecord = {
   medicalClearanceAcknowledged: false,
 };
 
-async function apiFetch<T>(url: string, user: User, options: RequestInit = {}): Promise<T> {
-  const token = await user.getIdToken();
-  const res = await fetch(url, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-      ...(options.headers ?? {}),
-    },
-  });
-
-  const payload = (await res.json().catch(() => ({}))) as { error?: string } & T;
-  if (!res.ok) {
-    throw new Error(payload.error || 'Đã xảy ra lỗi khi kết nối máy chủ.');
+function readLocalVaultState(): DriveVaultState {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_VAULT_STORAGE_KEY);
+    if (!raw) return createEmptyDriveVaultState();
+    const parsed = JSON.parse(raw) as Partial<DriveVaultState>;
+    const fallback = createEmptyDriveVaultState();
+    return {
+      schemaVersion: parsed.schemaVersion ?? fallback.schemaVersion,
+      updatedAt: parsed.updatedAt ?? fallback.updatedAt,
+      profile: parsed.profile ?? null,
+      goal: parsed.goal ?? null,
+      consent: parsed.consent ?? fallback.consent,
+      plans: Array.isArray(parsed.plans) ? parsed.plans : [],
+      dailyGoals: Array.isArray(parsed.dailyGoals) ? parsed.dailyGoals : [],
+      reminder: parsed.reminder ?? null,
+      smartwatchConnection: parsed.smartwatchConnection ?? null,
+    };
+  } catch {
+    return createEmptyDriveVaultState();
   }
-  return payload;
+}
+
+function writeLocalVaultState(state: DriveVaultState): DriveVaultState {
+  const next: DriveVaultState = { ...state, updatedAt: new Date().toISOString() };
+  try {
+    window.localStorage.setItem(LOCAL_VAULT_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore private browsing quota limits
+  }
+  return next;
+}
+
+interface FeedbackState {
+  type: 'success' | 'error';
+  message: string;
+  actionHref?: string;
+  actionLabel?: string;
 }
 
 export default function App() {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [driveAccessToken, setDriveAccessToken] = useState<string | null>(null);
+  const [isLocalOnlyMode, setIsLocalOnlyMode] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+
+  const [driveFolders, setDriveFolders] = useState<DriveWorkspaceFolders | null>(null);
+  const [driveImages, setDriveImages] = useState<DriveProgressImage[]>([]);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [isRefreshingVault, setIsRefreshingVault] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | undefined>(undefined);
 
   const { mode: themeMode, setMode: setThemeMode, isDark } = useTheme();
   const [activeTab, setActiveTab] = useState<AppTab>('today');
@@ -151,27 +206,14 @@ export default function App() {
     useState<BrowserNotificationPermission>(() => getNotificationPermission());
   const [activeReminderBanner, setActiveReminderBanner] = useState<string | null>(null);
 
-  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
-    null
-  );
+  const [feedback, setFeedback] = useState<FeedbackState | null>(null);
+  const driveVaultSectionRef = useRef<HTMLDivElement | null>(null);
 
-  const extractErrorMessage = (error: unknown, fallback: string): string => {
-    if (!(error instanceof Error)) return fallback;
-    try {
-      const parsed = JSON.parse(error.message) as { error?: string };
-      if (parsed.error) return parsed.error;
-    } catch {
-      // Not JSON-formatted FirestoreErrorInfo
-    }
-    return error.message || fallback;
-  };
+  const isDriveConnected = Boolean(driveAccessToken && driveFolders);
+  const activeUid = firebaseUser?.uid ?? (isLocalOnlyMode ? 'local-device' : '');
 
-  const loadBootstrap = useCallback(async (user: User) => {
-    setIsBootstrapping(true);
-    setFeedback(null);
-    try {
-      const data = await firestoreClientRepository.loadUserFitnessData(user.uid);
-
+  const applyVaultStateToUi = useCallback(
+    (data: DriveVaultState, fallbackDisplayName?: string | null) => {
       if (data.profile) {
         setSavedProfile(data.profile);
         setProfileForm(data.profile);
@@ -179,7 +221,7 @@ export default function App() {
         setSavedProfile(null);
         setProfileForm({
           ...DEFAULT_PROFILE,
-          fullName: user.displayName || '',
+          fullName: fallbackDisplayName || '',
         });
       }
 
@@ -193,96 +235,153 @@ export default function App() {
 
       setConsent(data.consent ?? DEFAULT_CONSENT);
       setSmartwatchConnection(data.smartwatchConnection ?? null);
-      setLatestPlan(data.latestPlan ?? null);
-      setPlanHistory(data.allPlans ?? []);
-      setDailyGoal(data.todayDailyGoal ?? null);
-      setMonthlyDailyGoals(data.monthlyDailyGoals ?? []);
-      setAllDailyGoals(data.allDailyGoals ?? []);
 
-      if (data.latestPlan) {
+      const sortedPlans = [...(data.plans ?? [])].sort((a, b) =>
+        (b.createdAt || '').localeCompare(a.createdAt || '')
+      );
+      setPlanHistory(sortedPlans);
+      setLatestPlan(sortedPlans[0] ?? null);
+
+      const todayKey = getTodayDateKey();
+      const monthPrefix = getCurrentMonthKey(new Date());
+      const allGoals = [...(data.dailyGoals ?? [])].sort((a, b) =>
+        b.dateKey.localeCompare(a.dateKey)
+      );
+      setAllDailyGoals(allGoals);
+      setMonthlyDailyGoals(
+        allGoals
+          .filter((g) => g.dateKey.startsWith(monthPrefix))
+          .sort((a, b) => a.dateKey.localeCompare(b.dateKey))
+      );
+      setDailyGoal(allGoals.find((g) => g.dateKey === todayKey) ?? null);
+
+      if (data.reminder) {
+        setSavedReminder(data.reminder);
+        setReminderForm(data.reminder);
+      } else {
+        setSavedReminder(null);
+        setReminderForm({
+          ...DEFAULT_REMINDER_SETTINGS,
+          timezone: getBrowserTimezone(),
+        });
+      }
+
+      setLastSyncedAt(data.updatedAt);
+
+      if (sortedPlans.length > 0) {
         setActiveTab('today');
       } else if (data.profile) {
         setActiveTab('goal');
       } else {
         setActiveTab('profile');
       }
-    } catch (error) {
-      setFeedback({
-        type: 'error',
-        message: extractErrorMessage(error, 'Không thể tải dữ liệu đã lưu từ Firebase.'),
-      });
-    } finally {
-      setIsBootstrapping(false);
-    }
-  }, []);
+    },
+    []
+  );
 
-  useEffect(() => {
-    let unsubscribeReminder: (() => void) | null = null;
+  const buildCurrentVaultSnapshot = useCallback(
+    (overrides: Partial<DriveVaultState> = {}): DriveVaultState => ({
+      schemaVersion: '2026-drive-v1',
+      updatedAt: new Date().toISOString(),
+      profile: overrides.profile !== undefined ? overrides.profile : savedProfile,
+      goal: overrides.goal !== undefined ? overrides.goal : savedGoal,
+      consent: overrides.consent !== undefined ? overrides.consent : consent,
+      plans: overrides.plans !== undefined ? overrides.plans : planHistory,
+      dailyGoals: overrides.dailyGoals !== undefined ? overrides.dailyGoals : allDailyGoals,
+      reminder: overrides.reminder !== undefined ? overrides.reminder : savedReminder,
+      smartwatchConnection:
+        overrides.smartwatchConnection !== undefined
+          ? overrides.smartwatchConnection
+          : smartwatchConnection,
+    }),
+    [
+      savedProfile,
+      savedGoal,
+      consent,
+      planHistory,
+      allDailyGoals,
+      savedReminder,
+      smartwatchConnection,
+    ]
+  );
 
-    const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
-      if (unsubscribeReminder) {
-        unsubscribeReminder();
-        unsubscribeReminder = null;
-      }
-
-      setFirebaseUser(user);
-      setAuthReady(true);
-      setNotificationPermission(getNotificationPermission());
-
-      if (user) {
-        void loadBootstrap(user);
-        unsubscribeReminder = subscribeUserReminderSettings(
-          user.uid,
-          (settings) => {
-            if (settings) {
-              setSavedReminder(settings);
-              setReminderForm(settings);
-            } else {
-              setSavedReminder(null);
-              setReminderForm({
-                ...DEFAULT_REMINDER_SETTINGS,
-                timezone: getBrowserTimezone(),
-              });
-            }
-          },
-          (err) => {
-            console.error('Failed to sync reminder settings from Firebase:', err);
-            setFeedback({
-              type: 'error',
-              message: 'Không thể đồng bộ cài đặt nhắc nhở từ Firebase lúc này.',
-            });
-          }
+  const persistVault = useCallback(
+    async (nextState: DriveVaultState): Promise<DriveVaultState> => {
+      if (driveAccessToken && driveFolders) {
+        const saved = await saveDriveVaultState(
+          driveAccessToken,
+          driveFolders.plansFolderId,
+          nextState
         );
-      } else {
-        setSavedProfile(null);
-        setSavedGoal(null);
-        setLatestPlan(null);
-        setPlanHistory([]);
-        setDailyGoal(null);
-        setMonthlyDailyGoals([]);
-        setAllDailyGoals([]);
-        setSmartwatchConnection(null);
-        setSavedReminder(null);
-        setReminderForm({
-          ...DEFAULT_REMINDER_SETTINGS,
-          timezone: getBrowserTimezone(),
-        });
-        setActiveReminderBanner(null);
-        setConsent(DEFAULT_CONSENT);
-        setActiveTab('profile');
+        setLastSyncedAt(saved.updatedAt);
+        return saved;
       }
-    });
+      const savedLocal = writeLocalVaultState(nextState);
+      setLastSyncedAt(savedLocal.updatedAt);
+      return savedLocal;
+    },
+    [driveAccessToken, driveFolders]
+  );
 
-    return () => {
-      unsubscribeAuth();
-      if (unsubscribeReminder) {
-        unsubscribeReminder();
+  const bootstrapFromGoogleDrive = useCallback(
+    async (user: User, accessToken: string) => {
+      setIsBootstrapping(true);
+      setFeedback(null);
+      try {
+        const folders = await ensureDriveWorkspaceFolders(accessToken);
+        setDriveFolders(folders);
+
+        const [vaultState, images] = await Promise.all([
+          loadDriveVaultState(accessToken, folders.plansFolderId),
+          listDriveProgressImages(accessToken, folders.imagesFolderId),
+        ]);
+
+        setDriveImages(images);
+        applyVaultStateToUi(vaultState, user.displayName);
+        setFeedback({
+          type: 'success',
+          message:
+            'Đã tự động tạo & liên kết thư mục lưu trữ Kế hoạch và Hình ảnh trên Google Drive của bạn (ứng dụng không lưu dữ liệu khách hàng).',
+          actionHref: folders.rootFolderUrl,
+          actionLabel: 'Mở thư mục Drive ngay',
+        });
+      } catch (error) {
+        setFeedback({
+          type: 'error',
+          message:
+            error instanceof Error
+              ? error.message
+              : 'Không thể khởi tạo thư mục Google Drive. Vui lòng thử kết nối lại.',
+        });
+      } finally {
+        setIsBootstrapping(false);
       }
-    };
-  }, [loadBootstrap]);
+    },
+    [applyVaultStateToUi]
+  );
 
   useEffect(() => {
-    if (!firebaseUser || !savedReminder?.reminderEnabled) {
+    const unsubscribe = initDriveAuth({
+      onAuthReady: ({ user, accessToken }) => {
+        setFirebaseUser(user);
+        setDriveAccessToken(accessToken);
+        setAuthReady(true);
+        setNotificationPermission(getNotificationPermission());
+
+        if (user && accessToken) {
+          setIsLocalOnlyMode(false);
+          void bootstrapFromGoogleDrive(user, accessToken);
+        } else if (!user) {
+          setDriveFolders(null);
+          setDriveImages([]);
+        }
+      },
+    });
+    return () => unsubscribe();
+  }, [bootstrapFromGoogleDrive]);
+
+  useEffect(() => {
+    if (!activeUid || !savedReminder?.reminderEnabled) {
       return;
     }
 
@@ -292,50 +391,162 @@ export default function App() {
         return;
       }
       const minuteKey = getLocalMinuteKey(now);
-      const storageKey = `adc_reminder_sent_${firebaseUser.uid}`;
+      const storageKey = `adc_reminder_sent_${activeUid}`;
       try {
         if (window.localStorage.getItem(storageKey) === minuteKey) {
           return;
         }
         window.localStorage.setItem(storageKey, minuteKey);
       } catch {
-        // Ignore storage restrictions in private browsing
+        // Ignore storage restrictions
       }
 
       const title = 'AI Discipline Coach — Đã đến giờ tập luyện!';
-      const body = `Lịch nhắc hàng ngày lúc ${savedReminder.reminderTime}. Hãy mở kế hoạch Tuần 1 để hoàn thành buổi tập hôm nay.`;
+      const body = `Lịch nhắc hàng ngày lúc ${savedReminder.reminderTime}. Hãy mở tab Hôm nay để hoàn thành buổi tập.`;
       sendBrowserWorkoutNotification(title, body);
       setActiveReminderBanner(
-        `Đã đến giờ tập luyện (${savedReminder.reminderTime})! Hãy kiểm tra Lịch tập tuần và đánh dấu hoàn thành sau buổi tập.`
+        `Đã đến giờ tập luyện (${savedReminder.reminderTime})! Hãy kiểm tra nhiệm vụ hôm nay và check-in sau buổi tập.`
       );
     };
 
     checkAndNotify();
     const timerId = window.setInterval(checkAndNotify, 15_000);
     return () => window.clearInterval(timerId);
-  }, [firebaseUser, savedReminder]);
+  }, [activeUid, savedReminder]);
 
   const handleSignIn = async () => {
     setIsSigningIn(true);
     setAuthError(null);
+    setFeedback(null);
     try {
-      await signInWithPopup(auth, googleAuthProvider);
+      const { user, accessToken } = await signInWithGoogleDrive();
+      setFirebaseUser(user);
+      setDriveAccessToken(accessToken);
+      setIsLocalOnlyMode(false);
+      await bootstrapFromGoogleDrive(user, accessToken);
     } catch (error) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : 'Không thể đăng nhập bằng Google. Vui lòng thử lại.';
-      setAuthError(message);
+      const formatted = formatGoogleAuthError(error);
+      setAuthError(formatted);
+      setFeedback({ type: 'error', message: formatted });
     } finally {
       setIsSigningIn(false);
     }
   };
 
+  const handleContinueLocal = () => {
+    setAuthError(null);
+    setIsLocalOnlyMode(true);
+    const localState = readLocalVaultState();
+    applyVaultStateToUi(localState, null);
+    setFeedback({
+      type: 'success',
+      message:
+        'Đang sử dụng Chế độ Cục bộ trên trình duyệt (0 byte gửi lên máy chủ app). Bạn có thể kết nối Google Drive bất cứ lúc nào ở mục Hồ sơ.',
+    });
+  };
+
   const handleSignOut = async () => {
-    await signOut(auth);
+    clearDriveAccessToken();
+    setDriveAccessToken(null);
+    setDriveFolders(null);
+    setDriveImages([]);
+    setIsLocalOnlyMode(false);
     setFeedback(null);
     setConsent(DEFAULT_CONSENT);
+    setSavedProfile(null);
+    setSavedGoal(null);
+    setLatestPlan(null);
+    setPlanHistory([]);
+    setDailyGoal(null);
+    setMonthlyDailyGoals([]);
+    setAllDailyGoals([]);
     setActiveTab('profile');
+    try {
+      await signOutGoogleDrive();
+    } catch {
+      // Already cleared local session
+    }
+  };
+
+  const handleRefreshDriveVault = async () => {
+    if (!driveAccessToken || !driveFolders) return;
+    setIsRefreshingVault(true);
+    setFeedback(null);
+    try {
+      const [vaultState, images] = await Promise.all([
+        loadDriveVaultState(driveAccessToken, driveFolders.plansFolderId),
+        listDriveProgressImages(driveAccessToken, driveFolders.imagesFolderId),
+      ]);
+      setDriveImages(images);
+      applyVaultStateToUi(vaultState, firebaseUser?.displayName);
+      setFeedback({
+        type: 'success',
+        message: 'Đã đồng bộ dữ liệu và hình ảnh mới nhất từ Google Drive của bạn.',
+        actionHref: driveFolders.rootFolderUrl,
+        actionLabel: 'Mở thư mục Drive',
+      });
+    } catch (error) {
+      setFeedback({
+        type: 'error',
+        message:
+          error instanceof Error ? error.message : 'Không thể làm mới kho Google Drive.',
+      });
+    } finally {
+      setIsRefreshingVault(false);
+    }
+  };
+
+  const handleUploadDriveImage = async (file: File) => {
+    if (!driveAccessToken || !driveFolders) {
+      setFeedback({
+        type: 'error',
+        message: 'Vui lòng kết nối Google Drive trước khi tải ảnh tiến độ lên thư mục riêng.',
+      });
+      return;
+    }
+    setIsUploadingImage(true);
+    setFeedback(null);
+    try {
+      const uploaded = await uploadDriveProgressImage(
+        driveAccessToken,
+        driveFolders.imagesFolderId,
+        file
+      );
+      setDriveImages((prev) => [uploaded, ...prev]);
+      setFeedback({
+        type: 'success',
+        message: `Đã lưu ảnh "${uploaded.name}" thẳng vào thư mục Hinh anh tien do trên Google Drive của bạn.`,
+        actionHref: driveFolders.imagesFolderUrl,
+        actionLabel: 'Mở thư mục Hình ảnh',
+      });
+    } catch (error) {
+      setFeedback({
+        type: 'error',
+        message:
+          error instanceof Error ? error.message : 'Không thể tải ảnh lên Google Drive.',
+      });
+    } finally {
+      setIsUploadingImage(false);
+    }
+  };
+
+  const handleDeleteDriveImage = async (image: DriveProgressImage) => {
+    if (!driveAccessToken) return;
+    setFeedback(null);
+    try {
+      await deleteDriveFile(driveAccessToken, image.id);
+      setDriveImages((prev) => prev.filter((item) => item.id !== image.id));
+      setFeedback({
+        type: 'success',
+        message: `Đã xóa ảnh "${image.name}" khỏi Google Drive của bạn.`,
+      });
+    } catch (error) {
+      setFeedback({
+        type: 'error',
+        message:
+          error instanceof Error ? error.message : 'Không thể xóa ảnh trên Google Drive.',
+      });
+    }
   };
 
   const hasUnsavedProfile = useMemo(() => {
@@ -389,13 +600,13 @@ export default function App() {
     } else if (perm === 'denied') {
       setFeedback({
         type: 'error',
-        message: 'Trình duyệt đã từ chối quyền thông báo. Hệ thống sẽ vẫn nhắc trực tiếp trên trang khi mở.',
+        message:
+          'Trình duyệt đã từ chối quyền thông báo. Hệ thống sẽ vẫn nhắc trực tiếp trên trang khi mở.',
       });
     }
   };
 
   const handleSaveReminder = async () => {
-    if (!firebaseUser) return;
     setIsSavingReminder(true);
     setFeedback(null);
     try {
@@ -405,31 +616,26 @@ export default function App() {
         setNotificationPermission(currentPerm);
       }
 
-      const saved = await saveUserReminderSettings(firebaseUser.uid, {
+      const nextReminder: ReminderSettings = {
         ...reminderForm,
         timezone: reminderForm.timezone || getBrowserTimezone(),
-      });
-      setSavedReminder(saved);
-      setReminderForm(saved);
+        updatedAt: new Date().toISOString(),
+      };
+      await persistVault(buildCurrentVaultSnapshot({ reminder: nextReminder }));
+      setSavedReminder(nextReminder);
+      setReminderForm(nextReminder);
       setFeedback({
         type: 'success',
-        message: saved.reminderEnabled
-          ? `Đã lưu giờ nhắc hàng ngày (${saved.reminderTime}) vào hồ sơ Firebase.`
-          : 'Đã lưu trạng thái tắt nhắc nhở vào hồ sơ Firebase.',
+        message: isDriveConnected
+          ? `Đã lưu giờ nhắc (${nextReminder.reminderTime}) vào Google Drive của bạn.`
+          : `Đã lưu giờ nhắc (${nextReminder.reminderTime}) trên trình duyệt của bạn.`,
       });
     } catch (error) {
-      let message = 'Không thể lưu cài đặt nhắc nhở vào Firebase.';
-      if (error instanceof Error) {
-        try {
-          const parsed = JSON.parse(error.message) as { error?: string };
-          if (parsed.error) {
-            message = `Không thể lưu vào Firebase: ${parsed.error}`;
-          }
-        } catch {
-          message = error.message;
-        }
-      }
-      setFeedback({ type: 'error', message });
+      setFeedback({
+        type: 'error',
+        message:
+          error instanceof Error ? error.message : 'Không thể lưu cài đặt nhắc nhở.',
+      });
     } finally {
       setIsSavingReminder(false);
     }
@@ -447,19 +653,29 @@ export default function App() {
   };
 
   const saveProfileInternal = async (): Promise<ProfileData | null> => {
-    if (!firebaseUser) return null;
     setIsSavingProfile(true);
     setFeedback(null);
     try {
-      const saved = await firestoreClientRepository.saveUserProfile(firebaseUser.uid, profileForm);
-      setSavedProfile(saved);
-      setProfileForm(saved);
-      setFeedback({ type: 'success', message: 'Đã lưu hồ sơ người dùng vào Firebase.' });
-      return saved;
+      const nextProfile: ProfileData = {
+        ...profileForm,
+        updatedAt: new Date().toISOString(),
+      };
+      await persistVault(buildCurrentVaultSnapshot({ profile: nextProfile }));
+      setSavedProfile(nextProfile);
+      setProfileForm(nextProfile);
+      setFeedback({
+        type: 'success',
+        message: isDriveConnected
+          ? 'Đã lưu hồ sơ người dùng trực tiếp vào Google Drive của bạn.'
+          : 'Đã lưu hồ sơ người dùng cục bộ trên thiết bị.',
+        actionHref: driveFolders?.plansFolderUrl,
+        actionLabel: driveFolders ? 'Mở thư mục Drive' : undefined,
+      });
+      return nextProfile;
     } catch (error) {
       setFeedback({
         type: 'error',
-        message: extractErrorMessage(error, 'Không thể lưu hồ sơ.'),
+        message: error instanceof Error ? error.message : 'Không thể lưu hồ sơ.',
       });
       return null;
     } finally {
@@ -476,19 +692,27 @@ export default function App() {
   };
 
   const saveGoalInternal = async (): Promise<GoalData | null> => {
-    if (!firebaseUser) return null;
     setIsSavingGoal(true);
     setFeedback(null);
     try {
-      const saved = await firestoreClientRepository.saveUserGoal(firebaseUser.uid, goalForm);
-      setSavedGoal(saved);
-      setGoalForm(saved);
-      setFeedback({ type: 'success', message: 'Đã lưu mục tiêu tập luyện vào Firebase.' });
-      return saved;
+      const nextGoal: GoalData = {
+        ...goalForm,
+        updatedAt: new Date().toISOString(),
+      };
+      await persistVault(buildCurrentVaultSnapshot({ goal: nextGoal }));
+      setSavedGoal(nextGoal);
+      setGoalForm(nextGoal);
+      setFeedback({
+        type: 'success',
+        message: isDriveConnected
+          ? 'Đã lưu mục tiêu tập luyện vào Google Drive của bạn.'
+          : 'Đã lưu mục tiêu tập luyện cục bộ trên thiết bị.',
+      });
+      return nextGoal;
     } catch (error) {
       setFeedback({
         type: 'error',
-        message: extractErrorMessage(error, 'Không thể lưu mục tiêu.'),
+        message: error instanceof Error ? error.message : 'Không thể lưu mục tiêu.',
       });
       return null;
     } finally {
@@ -501,18 +725,16 @@ export default function App() {
       ...consent,
       ...patch,
       policyVersion: CONSENT_POLICY_VERSION,
+      updatedAt: new Date().toISOString(),
     };
     setConsent(next);
-    if (!firebaseUser) return;
-
     setIsSavingConsent(true);
     try {
-      const saved = await firestoreClientRepository.saveUserConsent(firebaseUser.uid, next);
-      setConsent(saved);
+      await persistVault(buildCurrentVaultSnapshot({ consent: next }));
     } catch (error) {
       setFeedback({
         type: 'error',
-        message: extractErrorMessage(error, 'Không thể lưu trạng thái đồng ý vào Firebase.'),
+        message: error instanceof Error ? error.message : 'Không thể lưu trạng thái đồng ý.',
       });
     } finally {
       setIsSavingConsent(false);
@@ -536,12 +758,42 @@ export default function App() {
     return true;
   }, [consent, savedProfile]);
 
+  const persistNewPlan = async (
+    newPlan: WorkoutPlanData,
+    successHeadline: string
+  ) => {
+    const nextPlans = [newPlan, ...planHistory.filter((p) => p.id !== newPlan.id)];
+    await persistVault(buildCurrentVaultSnapshot({ plans: nextPlans }));
+
+    let markdownLink: string | undefined = driveFolders?.plansFolderUrl;
+    if (driveAccessToken && driveFolders) {
+      const mdSaved = await savePlanMarkdownToDrive(
+        driveAccessToken,
+        driveFolders.plansFolderId,
+        newPlan
+      );
+      markdownLink = driveFolders.plansFolderUrl || mdSaved.webViewLink;
+    }
+
+    setLatestPlan(newPlan);
+    setPlanHistory(nextPlans);
+    setRevisionReason('');
+    setActiveTab('today');
+    setFeedback({
+      type: 'success',
+      message: successHeadline,
+      actionHref: markdownLink,
+      actionLabel: driveFolders ? 'Mở thư mục Kế hoạch trên Drive' : undefined,
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleGeneratePlan = async () => {
-    if (!firebaseUser) return;
     if (!consent.aiHealthDataConsent) {
       setFeedback({
         type: 'error',
-        message: 'Vui lòng đánh dấu đồng ý chia sẻ thông tin sức khỏe đã tối giản cho AI ở tab Mục tiêu.',
+        message:
+          'Vui lòng đánh dấu đồng ý chia sẻ thông tin sức khỏe đã tối giản ở tab Mục tiêu.',
       });
       setActiveTab('goal');
       return;
@@ -557,7 +809,7 @@ export default function App() {
       if (!currentProfile) {
         setFeedback({
           type: 'error',
-          message: 'Vui lòng hoàn thành và lưu Hồ sơ người dùng (M01) trước khi tạo lịch tập.',
+          message: 'Vui lòng hoàn thành và lưu Hồ sơ người dùng trước khi tạo lịch tập.',
         });
         setActiveTab('profile');
         return;
@@ -605,50 +857,51 @@ export default function App() {
           ? 'Khởi tạo chiến lược kỷ luật đầu tiên'
           : `Cập nhật chiến lược phiên bản v${nextVersionNumber}`);
 
-      const res = await apiFetch<{ plan: WorkoutPlanData }>('/api/plans/generate', firebaseUser, {
-        method: 'POST',
-        body: JSON.stringify({
-          aiConsent: consent.aiHealthDataConsent,
-          guardianConsent: consent.guardianConsentConfirmed,
-          medicalClearanceAcknowledged: consent.medicalClearanceAcknowledged,
-          consentPolicyVersion: consent.policyVersion || CONSENT_POLICY_VERSION,
-          profile: currentProfile,
-          goal: currentGoal,
-          versionNumber: nextVersionNumber,
-          parentPlanId,
-          revisionReason: effectiveRevisionReason,
-        }),
+      // Build strategy 100% client-side (zero user data sent to any app server database)
+      const generatedPlan = buildClientBaselinePlan(currentProfile, currentGoal, {
+        versionNumber: nextVersionNumber,
+        parentPlanId,
+        revisionReason: effectiveRevisionReason,
       });
 
-      const persistedPlan = await firestoreClientRepository.saveWorkoutPlan(firebaseUser.uid, {
-        ...res.plan,
-        versionNumber: res.plan.versionNumber ?? nextVersionNumber,
-        parentPlanId: res.plan.parentPlanId ?? parentPlanId,
-        revisionReason: res.plan.revisionReason || effectiveRevisionReason,
-      });
-      setLatestPlan(persistedPlan);
-      setPlanHistory((prev) => [persistedPlan, ...prev.filter((p) => p.id !== persistedPlan.id)]);
-      setRevisionReason('');
-      setActiveTab('today');
-      setFeedback({
-        type: 'success',
-        message: persistedPlan.cautiousMode
-          ? `Đã tạo chiến lược v${persistedPlan.versionNumber ?? nextVersionNumber} theo Chế độ thận trọng và lưu vào Firebase.`
-          : `Đã tạo và lưu chiến lược v${persistedPlan.versionNumber ?? nextVersionNumber} vào Firebase thành công.`,
-      });
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      await persistNewPlan(
+        generatedPlan,
+        isDriveConnected
+          ? `Đã tạo chiến lược v${nextVersionNumber} và lưu trực tiếp vào thư mục Kế hoạch trên Google Drive của bạn.`
+          : `Đã tạo chiến lược v${nextVersionNumber} cục bộ trên thiết bị.`
+      );
     } catch (error) {
       setFeedback({
         type: 'error',
-        message: extractErrorMessage(error, 'Không thể tạo chiến lược tập luyện.'),
+        message:
+          error instanceof Error ? error.message : 'Không thể tạo chiến lược tập luyện.',
       });
     } finally {
       setIsGeneratingPlan(false);
     }
   };
 
+  const handleImportPersonalGeminiPlan = async (importedPlan: WorkoutPlanData) => {
+    setFeedback(null);
+    try {
+      await persistNewPlan(
+        importedPlan,
+        isDriveConnected
+          ? `Đã kiểm định an toàn và lưu chiến lược v${importedPlan.versionNumber ?? 1} từ gemini.google.com vào Google Drive của bạn.`
+          : `Đã kiểm định an toàn và nhập chiến lược v${importedPlan.versionNumber ?? 1} từ gemini.google.com.`
+      );
+    } catch (error) {
+      setFeedback({
+        type: 'error',
+        message:
+          error instanceof Error
+            ? error.message
+            : 'Không thể lưu chiến lược nhập từ Gemini.',
+      });
+    }
+  };
+
   const handleToggleDayComplete = async (planId: number, dayIndex: number) => {
-    if (!firebaseUser) return;
     const targetPlan =
       (latestPlan && latestPlan.id === planId ? latestPlan : null) ??
       planHistory.find((p) => p.id === planId) ??
@@ -657,19 +910,23 @@ export default function App() {
     setTogglingDayIndex(dayIndex);
     setFeedback(null);
     try {
-      const updated = await firestoreClientRepository.togglePlanDay(
-        firebaseUser.uid,
-        targetPlan,
-        dayIndex
-      );
+      const exists = targetPlan.completedDays.includes(dayIndex);
+      const nextCompleted = exists
+        ? targetPlan.completedDays.filter((d) => d !== dayIndex)
+        : [...targetPlan.completedDays, dayIndex].sort((a, b) => a - b);
+      const updated: WorkoutPlanData = { ...targetPlan, completedDays: nextCompleted };
+      const nextPlans = planHistory.map((p) => (p.id === updated.id ? updated : p));
+
+      await persistVault(buildCurrentVaultSnapshot({ plans: nextPlans }));
       if (latestPlan?.id === updated.id) {
         setLatestPlan(updated);
       }
-      setPlanHistory((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+      setPlanHistory(nextPlans);
     } catch (error) {
       setFeedback({
         type: 'error',
-        message: extractErrorMessage(error, 'Không thể cập nhật tiến độ buổi tập.'),
+        message:
+          error instanceof Error ? error.message : 'Không thể cập nhật tiến độ buổi tập.',
       });
     } finally {
       setTogglingDayIndex(null);
@@ -677,7 +934,6 @@ export default function App() {
   };
 
   const handleSaveDailyGoal = async (title: string): Promise<boolean> => {
-    if (!firebaseUser) return false;
     setIsSavingDailyGoal(true);
     setFeedback(null);
     try {
@@ -686,31 +942,39 @@ export default function App() {
         dailyGoal && dailyGoal.dateKey === todayKey && dailyGoal.title === title
           ? dailyGoal.completed
           : false;
-      const saved = await firestoreClientRepository.saveDailyGoal(firebaseUser.uid, {
+      const saved: DailyGoalData = {
         dateKey: todayKey,
         title,
         completed: preserveCompleted,
-      });
+        updatedAt: new Date().toISOString(),
+      };
+      const nextAll = [
+        ...allDailyGoals.filter((g) => g.dateKey !== saved.dateKey),
+        saved,
+      ].sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+
+      await persistVault(buildCurrentVaultSnapshot({ dailyGoals: nextAll }));
+
+      const monthPrefix = getCurrentMonthKey(new Date());
       setDailyGoal(saved);
-      setMonthlyDailyGoals((prev) =>
-        [...prev.filter((g) => g.dateKey !== saved.dateKey), saved].sort((a, b) =>
-          a.dateKey.localeCompare(b.dateKey)
-        )
-      );
-      setAllDailyGoals((prev) =>
-        [...prev.filter((g) => g.dateKey !== saved.dateKey), saved].sort((a, b) =>
-          b.dateKey.localeCompare(a.dateKey)
-        )
+      setAllDailyGoals(nextAll);
+      setMonthlyDailyGoals(
+        nextAll
+          .filter((g) => g.dateKey.startsWith(monthPrefix))
+          .sort((a, b) => a.dateKey.localeCompare(b.dateKey))
       );
       setFeedback({
         type: 'success',
-        message: 'Đã lưu mục tiêu nhỏ hôm nay vào Firebase.',
+        message: isDriveConnected
+          ? 'Đã lưu mục tiêu nhỏ hôm nay vào Google Drive của bạn.'
+          : 'Đã lưu mục tiêu nhỏ hôm nay cục bộ trên thiết bị.',
       });
       return true;
     } catch (error) {
       setFeedback({
         type: 'error',
-        message: extractErrorMessage(error, 'Không thể lưu mục tiêu hôm nay vào Firebase.'),
+        message:
+          error instanceof Error ? error.message : 'Không thể lưu mục tiêu hôm nay.',
       });
       return false;
     } finally {
@@ -719,21 +983,29 @@ export default function App() {
   };
 
   const handleToggleDailyGoal = async () => {
-    if (!firebaseUser || !dailyGoal) return;
+    if (!dailyGoal) return;
     setIsTogglingDailyGoal(true);
     setFeedback(null);
     try {
-      const updated = await firestoreClientRepository.toggleDailyGoal(firebaseUser.uid, dailyGoal);
+      const updated: DailyGoalData = {
+        ...dailyGoal,
+        completed: !dailyGoal.completed,
+        updatedAt: new Date().toISOString(),
+      };
+      const nextAll = [
+        ...allDailyGoals.filter((g) => g.dateKey !== updated.dateKey),
+        updated,
+      ].sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+
+      await persistVault(buildCurrentVaultSnapshot({ dailyGoals: nextAll }));
+
+      const monthPrefix = getCurrentMonthKey(new Date());
       setDailyGoal(updated);
-      setMonthlyDailyGoals((prev) =>
-        [...prev.filter((g) => g.dateKey !== updated.dateKey), updated].sort((a, b) =>
-          a.dateKey.localeCompare(b.dateKey)
-        )
-      );
-      setAllDailyGoals((prev) =>
-        [...prev.filter((g) => g.dateKey !== updated.dateKey), updated].sort((a, b) =>
-          b.dateKey.localeCompare(a.dateKey)
-        )
+      setAllDailyGoals(nextAll);
+      setMonthlyDailyGoals(
+        nextAll
+          .filter((g) => g.dateKey.startsWith(monthPrefix))
+          .sort((a, b) => a.dateKey.localeCompare(b.dateKey))
       );
       setFeedback({
         type: 'success',
@@ -744,7 +1016,10 @@ export default function App() {
     } catch (error) {
       setFeedback({
         type: 'error',
-        message: extractErrorMessage(error, 'Không thể cập nhật trạng thái mục tiêu hôm nay.'),
+        message:
+          error instanceof Error
+            ? error.message
+            : 'Không thể cập nhật trạng thái mục tiêu hôm nay.',
       });
     } finally {
       setIsTogglingDailyGoal(false);
@@ -754,22 +1029,27 @@ export default function App() {
   const handleSaveSmartwatchConnection = async (
     input: Partial<SmartwatchConnectionData>
   ): Promise<boolean> => {
-    if (!firebaseUser) return false;
     setIsSavingSmartwatch(true);
     try {
-      const saved = await firestoreClientRepository.saveSmartwatchConnection(
-        firebaseUser.uid,
-        input
+      const nextConnection: SmartwatchConnectionData = {
+        ...sanitizeSmartwatchConnection({
+          ...(smartwatchConnection ?? DEFAULT_SMARTWATCH_CONNECTION),
+          ...input,
+        }),
+        updatedAt: new Date().toISOString(),
+      };
+      await persistVault(
+        buildCurrentVaultSnapshot({ smartwatchConnection: nextConnection })
       );
-      setSmartwatchConnection(saved);
+      setSmartwatchConnection(nextConnection);
       return true;
     } catch (error) {
       setFeedback({
         type: 'error',
-        message: extractErrorMessage(
-          error,
-          'Không thể lưu cấu hình đồng hồ thông minh vào Firebase.'
-        ),
+        message:
+          error instanceof Error
+            ? error.message
+            : 'Không thể lưu cấu hình đồng hồ thông minh.',
       });
       return false;
     } finally {
@@ -777,18 +1057,20 @@ export default function App() {
     }
   };
 
+  const isSessionEntered = isLocalOnlyMode || Boolean(firebaseUser && driveAccessToken);
+
   const isFocusModeActive =
     isTodayFocusMode &&
     activeTab === 'today' &&
-    Boolean(firebaseUser) &&
+    isSessionEntered &&
     Boolean(latestPlan) &&
     !isBootstrapping;
 
   useEffect(() => {
-    if (activeTab !== 'today' || !latestPlan || !firebaseUser) {
+    if (activeTab !== 'today' || !latestPlan || !isSessionEntered) {
       setIsTodayFocusMode(false);
     }
-  }, [activeTab, latestPlan, firebaseUser]);
+  }, [activeTab, latestPlan, isSessionEntered]);
 
   useEffect(() => {
     if (!isFocusModeActive) return;
@@ -801,6 +1083,13 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isFocusModeActive]);
 
+  const handleJumpToDriveVault = () => {
+    setActiveTab('profile');
+    window.setTimeout(() => {
+      driveVaultSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
+
   if (!authReady) {
     return (
       <div className="min-h-screen bg-[#F6F7F8] dark:bg-[#0B1117] text-slate-900 dark:text-slate-100 flex items-center justify-center px-4">
@@ -811,11 +1100,12 @@ export default function App() {
     );
   }
 
-  if (!firebaseUser) {
+  if (!isSessionEntered) {
     return (
       <AuthGate
         heroImageUrl={HERO_IMAGE_PATH}
         onSignIn={handleSignIn}
+        onContinueLocal={handleContinueLocal}
         isSigningIn={isSigningIn}
         errorMessage={authError}
       />
@@ -830,7 +1120,7 @@ export default function App() {
     >
       {!isFocusModeActive && (
         <header className="sticky top-0 z-30 h-14 bg-white/90 dark:bg-[#0F1720]/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 transition-colors duration-200">
-          <div className="max-w-4xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4">
+          <div className="max-w-6xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4">
             <span className="text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0">
               AI Discipline Coach
             </span>
@@ -867,7 +1157,7 @@ export default function App() {
                     : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
-                Mục tiêu
+                Mục tiêu & Gemini
               </button>
               <button
                 type="button"
@@ -878,14 +1168,14 @@ export default function App() {
                     : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
-                Hồ sơ
+                Hồ sơ & Drive
               </button>
             </nav>
 
             <button
               type="button"
               onClick={() => setIsQuickSheetOpen(true)}
-              aria-label="Mở bảng cài đặt hiển thị và tài khoản"
+              aria-label="Mở bảng cài đặt hiển thị, Google Drive và tài khoản"
               className="min-h-[44px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#121A23] hover:bg-slate-50 dark:hover:bg-[#1A2430] text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-teal-600 dark:focus-visible:outline-teal-400"
             >
               {isDark ? (
@@ -900,7 +1190,7 @@ export default function App() {
       )}
 
       <main
-        className={`max-w-4xl mx-auto px-4 sm:px-6 pb-6 space-y-4 ${
+        className={`max-w-6xl mx-auto px-4 sm:px-6 pb-6 space-y-5 ${
           isFocusModeActive ? 'pt-0' : 'pt-5'
         }`}
       >
@@ -921,7 +1211,21 @@ export default function App() {
             tone={feedback.type === 'error' ? 'danger' : 'success'}
             onDismiss={() => setFeedback(null)}
           >
-            {feedback.message}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <span>{feedback.message}</span>
+              {feedback.actionHref && feedback.actionLabel && (
+                <a
+                  href={feedback.actionHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 font-semibold underline underline-offset-2 whitespace-nowrap shrink-0"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  <span>{feedback.actionLabel}</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
+            </div>
           </AlertBanner>
         )}
 
@@ -931,7 +1235,7 @@ export default function App() {
           <>
             {activeTab === 'today' && (
               <TodayTab
-                uid={firebaseUser.uid}
+                uid={activeUid}
                 plan={latestPlan}
                 planHistory={planHistory}
                 profile={savedProfile}
@@ -953,56 +1257,93 @@ export default function App() {
                 onGoToProfile={() => setActiveTab('profile')}
                 isFocusMode={isFocusModeActive}
                 onToggleFocusMode={() => setIsTodayFocusMode((prev) => !prev)}
+                driveFolders={driveFolders}
+                isDriveConnected={isDriveConnected}
+                driveImagesCount={driveImages.length}
+                onOpenDriveVault={handleJumpToDriveVault}
               />
             )}
 
             {activeTab === 'profile' && (
-              <ProfileTab
-                form={profileForm}
-                onChange={setProfileForm}
-                onSave={async () => {
-                  await saveProfileInternal();
-                }}
-                onSaveAndContinue={handleSaveAndContinueProfile}
-                isSaving={isSavingProfile}
-                hasUnsavedChanges={hasUnsavedProfile}
-                lastSavedAt={savedProfile?.updatedAt}
-                reminderForm={reminderForm}
-                onReminderChange={setReminderForm}
-                onSaveReminder={handleSaveReminder}
-                isSavingReminder={isSavingReminder}
-                hasUnsavedReminder={hasUnsavedReminder}
-                reminderSyncedAt={savedReminder?.updatedAt}
-                notificationPermission={notificationPermission}
-                onRequestNotificationPermission={handleRequestNotificationPermission}
-                onTestReminder={handleTestReminder}
-              />
+              <div className="space-y-5">
+                <div ref={driveVaultSectionRef}>
+                  <DriveVaultPanel
+                    isDriveConnected={isDriveConnected}
+                    isLocalOnlyMode={isLocalOnlyMode}
+                    isConnectingDrive={isSigningIn}
+                    folders={driveFolders}
+                    images={driveImages}
+                    accessToken={driveAccessToken}
+                    isUploadingImage={isUploadingImage}
+                    isRefreshingVault={isRefreshingVault}
+                    lastSyncedAt={lastSyncedAt}
+                    onConnectDrive={handleSignIn}
+                    onRefreshVault={handleRefreshDriveVault}
+                    onUploadImage={handleUploadDriveImage}
+                    onDeleteImage={handleDeleteDriveImage}
+                  />
+                </div>
+
+                <ProfileTab
+                  form={profileForm}
+                  onChange={setProfileForm}
+                  onSave={async () => {
+                    await saveProfileInternal();
+                  }}
+                  onSaveAndContinue={handleSaveAndContinueProfile}
+                  isSaving={isSavingProfile}
+                  hasUnsavedChanges={hasUnsavedProfile}
+                  lastSavedAt={savedProfile?.updatedAt}
+                  reminderForm={reminderForm}
+                  onReminderChange={setReminderForm}
+                  onSaveReminder={handleSaveReminder}
+                  isSavingReminder={isSavingReminder}
+                  hasUnsavedReminder={hasUnsavedReminder}
+                  reminderSyncedAt={savedReminder?.updatedAt}
+                  notificationPermission={notificationPermission}
+                  onRequestNotificationPermission={handleRequestNotificationPermission}
+                  onTestReminder={handleTestReminder}
+                />
+              </div>
             )}
 
             {activeTab === 'goal' && (
-              <GoalTab
-                form={goalForm}
-                profile={savedProfile}
-                planHistory={planHistory}
-                allDailyGoals={allDailyGoals}
-                revisionReason={revisionReason}
-                onRevisionReasonChange={setRevisionReason}
-                onChange={setGoalForm}
-                onSaveGoal={async () => {
-                  await saveGoalInternal();
-                }}
-                onSaveAndGeneratePlan={handleGeneratePlan}
-                isSavingGoal={isSavingGoal}
-                isGeneratingPlan={isGeneratingPlan}
-                hasProfileSaved={Boolean(savedProfile)}
-                consent={consent}
-                isSavingConsent={isSavingConsent}
-                onUpdateConsent={handleUpdateConsent}
-                onGoToProfile={() => setActiveTab('profile')}
-                onGoToPlan={() => setActiveTab('plan')}
-                hasUnsavedChanges={hasUnsavedGoal}
-                lastSavedAt={savedGoal?.updatedAt}
-              />
+              <div className="space-y-5">
+                <GoalTab
+                  form={goalForm}
+                  profile={savedProfile}
+                  planHistory={planHistory}
+                  allDailyGoals={allDailyGoals}
+                  revisionReason={revisionReason}
+                  onRevisionReasonChange={setRevisionReason}
+                  onChange={setGoalForm}
+                  onSaveGoal={async () => {
+                    await saveGoalInternal();
+                  }}
+                  onSaveAndGeneratePlan={handleGeneratePlan}
+                  isSavingGoal={isSavingGoal}
+                  isGeneratingPlan={isGeneratingPlan}
+                  hasProfileSaved={Boolean(savedProfile)}
+                  consent={consent}
+                  isSavingConsent={isSavingConsent}
+                  onUpdateConsent={handleUpdateConsent}
+                  onGoToProfile={() => setActiveTab('profile')}
+                  onGoToPlan={() => setActiveTab('plan')}
+                  hasUnsavedChanges={hasUnsavedGoal}
+                  lastSavedAt={savedGoal?.updatedAt}
+                />
+
+                <PersonalGeminiBridge
+                  profile={savedProfile}
+                  goal={goalForm}
+                  revisionReason={revisionReason}
+                  nextVersionNumber={planHistory.length + 1}
+                  parentPlanId={latestPlan?.id ?? null}
+                  plansFolderUrl={driveFolders?.plansFolderUrl}
+                  onImportPlan={handleImportPersonalGeminiPlan}
+                  onGoToProfile={() => setActiveTab('profile')}
+                />
+              </div>
             )}
 
             {activeTab === 'plan' && (
@@ -1040,7 +1381,7 @@ export default function App() {
           aria-label="Điều hướng chính"
           className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#0F1720]/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 pb-safe transition-colors duration-200"
         >
-          <div className="max-w-4xl mx-auto grid grid-cols-4 h-16">
+          <div className="max-w-6xl mx-auto grid grid-cols-4 h-16">
             <button
               type="button"
               onClick={() => setActiveTab('today')}
@@ -1097,7 +1438,7 @@ export default function App() {
             >
               <UserRound className="w-5 h-5" strokeWidth={activeTab === 'profile' ? 2.4 : 1.8} />
               <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap">
-                Hồ sơ
+                Hồ sơ & Drive
               </span>
             </button>
           </div>
@@ -1107,11 +1448,11 @@ export default function App() {
       <BottomSheet
         open={isQuickSheetOpen}
         onClose={() => setIsQuickSheetOpen(false)}
-        title="Hiển thị & Tùy chọn nhanh"
+        title="Hiển thị, Google Drive & Gemini"
         subtitle={
-          firebaseUser.email
-            ? `Đang đăng nhập · ${firebaseUser.email}`
-            : 'Cài đặt giao diện và thao tác nhanh trên di động'
+          firebaseUser?.email
+            ? `Google Drive · ${firebaseUser.email}`
+            : 'Chế độ Cục bộ trên thiết bị · Không lưu máy chủ'
         }
         footer={
           <Button
@@ -1124,7 +1465,7 @@ export default function App() {
             }}
           >
             <LogOut className="w-4 h-4" />
-            <span>Đăng xuất tài khoản</span>
+            <span>{isLocalOnlyMode ? 'Quay lại màn hình đăng nhập' : 'Đăng xuất tài khoản'}</span>
           </Button>
         }
       >
@@ -1143,9 +1484,70 @@ export default function App() {
               { value: 'system', label: 'Hệ thống', icon: <Monitor className="w-3.5 h-3.5" /> },
             ]}
           />
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-            Tự động đồng bộ màu nền, độ tương phản văn bản và biểu đồ theo lựa chọn của bạn.
+        </div>
+
+        {/* Google Drive & Personal Gemini Quick Links */}
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+          <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+            Lưu trữ Google Drive & Gemini của bạn
           </p>
+
+          {isDriveConnected && driveFolders ? (
+            <div className="grid grid-cols-1 gap-2">
+              <a
+                href={driveFolders.plansFolderUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#16202B] text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center justify-between gap-2"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <FolderOpen className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                  <span>Mở thư mục Kế hoạch trên Drive</span>
+                </span>
+                <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
+              </a>
+
+              <a
+                href={driveFolders.imagesFolderUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#16202B] text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center justify-between gap-2"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <HardDrive className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                  <span>Mở thư mục Hình ảnh ({driveImages.length} ảnh)</span>
+                </span>
+                <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
+              </a>
+            </div>
+          ) : (
+            <Button
+              variant="primary"
+              size="md"
+              fullWidth
+              disabled={isSigningIn}
+              onClick={() => {
+                setIsQuickSheetOpen(false);
+                void handleSignIn();
+              }}
+            >
+              <HardDrive className="w-4 h-4" />
+              <span>Kết nối Google Drive ngay</span>
+            </Button>
+          )}
+
+          <a
+            href={GEMINI_WEB_APP_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-teal-700/40 dark:border-teal-500/40 bg-teal-50/70 dark:bg-teal-950/40 text-xs font-semibold text-teal-900 dark:text-teal-200 flex items-center justify-between gap-2"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+              <span>Mở gemini.google.com cá nhân</span>
+            </span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </a>
         </div>
 
         {latestPlan && (
@@ -1154,7 +1556,7 @@ export default function App() {
               Thao tác nhanh buổi tập
             </p>
             <Button
-              variant="primary"
+              variant="secondary"
               size="lg"
               fullWidth
               onClick={() => {
@@ -1163,7 +1565,7 @@ export default function App() {
                 setIsTodayFocusMode(true);
               }}
             >
-              <Maximize2 className="w-4 h-4" />
+              <Maximize2 className="w-4 h-4 text-teal-700 dark:text-teal-400" />
               <span>Vào Chế độ tập trung ngay</span>
             </Button>
           </div>

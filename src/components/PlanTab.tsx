@@ -502,7 +502,7 @@ export function DailyGoalTracker({
               {dailyGoal.title}
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Đã lưu vào Firebase · Duy trì cam kết nhỏ mỗi ngày để giữ nhịp kỷ luật.
+              Lưu riêng tại Google Drive của bạn · Duy trì cam kết nhỏ mỗi ngày để giữ nhịp kỷ luật.
             </p>
           </div>
 

@@ -432,12 +432,12 @@ export function ProfileTab({
               Nhắc nhở tập luyện hàng ngày
             </h2>
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-              Đặt giờ nhắc cố định qua trình duyệt và lưu trực tiếp vào hồ sơ Firebase của bạn.
+              Đặt giờ nhắc cố định qua trình duyệt và lưu trực tiếp vào kho Google Drive của bạn.
             </p>
           </div>
           {reminderSyncedAt && !hasUnsavedReminder && (
             <span className="text-xs text-teal-700 dark:text-teal-400 font-medium whitespace-nowrap">
-              Đã đồng bộ Firebase
+              Đã lưu cài đặt
             </span>
           )}
         </div>
@@ -561,7 +561,7 @@ export function ProfileTab({
 
         {notificationPermission === 'denied' && (
           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-            Thông báo hệ thống đang bị trình duyệt chặn. Bạn vẫn có thể lưu giờ nhắc vào hồ sơ Firebase và nhận nhắc nhở trực tiếp trên giao diện khi mở ứng dụng.
+            Thông báo hệ thống đang bị trình duyệt chặn. Bạn vẫn có thể lưu giờ nhắc vào Google Drive của mình và nhận nhắc nhở trực tiếp trên giao diện khi mở ứng dụng.
           </p>
         )}
       </SurfaceCard>

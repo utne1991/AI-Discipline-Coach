@@ -200,7 +200,7 @@ export function buildPlanMarkdownDocument(plan: WorkoutPlanData): string {
     lines.push('## Lộ trình giai đoạn (Strategy v2)');
     for (const phase of plan.strategyV2.phases) {
       lines.push(
-        `- **Giai đoạn ${phase.phaseNumber} (${phase.name} · Tuần ${phase.startWeek}–${phase.endWeek})**: ${phase.objective} — Cột mốc: ${phase.milestoneMetric}`
+        `- **Giai đoạn ${phase.phaseNumber} (${phase.name} · Tuần ${phase.weekStart}–${phase.weekEnd})**: ${phase.objective} — Cột mốc: ${phase.milestone}`
       );
     }
     lines.push('');

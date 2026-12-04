@@ -6,7 +6,10 @@ import {
   Circle,
   Clock,
   Compass,
+  ExternalLink,
   Flame,
+  FolderOpen,
+  HardDrive,
   Maximize2,
   Minimize2,
   Pause,
@@ -26,6 +29,8 @@ import {
   type DailyGoalData,
 } from '../lib/dailyGoal.ts';
 import { calculateOverallDisciplineProgress } from '../lib/overallProgress.ts';
+import { GEMINI_WEB_APP_URL } from '../lib/personalGeminiBridge.ts';
+import type { DriveWorkspaceFolders } from '../lib/googleDriveStorage.ts';
 import { resolveTodayScheduledDay } from '../services/strategyEngineV2.ts';
 import {
   GOAL_LABELS,
@@ -33,10 +38,17 @@ import {
   TIME_SLOT_LABELS,
   type GoalData,
   type ProfileData,
+  type SportOption,
   type WorkoutPlanData,
 } from '../shared/types.ts';
 import { DailyGoalTracker } from './PlanTab.tsx';
 import { AlertBanner, Button, SurfaceCard } from './ui/DesignSystem.tsx';
+
+const SPORT_HERO_IMAGES: Record<SportOption, string> = {
+  running: '/src/assets/images/hero_running_dawn_1796129436442.jpg',
+  gym: '/src/assets/images/hero_gym_strength_1796129437382.jpg',
+  home_workout: '/src/assets/images/hero_home_discipline_1796129437286.jpg',
+};
 
 interface TodayTabProps {
   uid: string;
@@ -61,6 +73,10 @@ interface TodayTabProps {
   onGoToProfile: () => void;
   isFocusMode?: boolean;
   onToggleFocusMode?: () => void;
+  driveFolders?: DriveWorkspaceFolders | null;
+  isDriveConnected?: boolean;
+  driveImagesCount?: number;
+  onOpenDriveVault?: () => void;
 }
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -75,6 +91,53 @@ function formatCountdown(totalSeconds: number): string {
   const mins = Math.floor(safe / 60);
   const secs = safe % 60;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function DisciplineProgressRing({
+  percent,
+  label,
+}: {
+  percent: number;
+  label: string;
+}) {
+  const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+  const radius = 30;
+  const circumference = 2 * Math.PI * radius;
+  const strokeDashoffset = circumference - (clamped / 100) * circumference;
+
+  return (
+    <div className="flex items-center gap-3 shrink-0 bg-white/10 backdrop-blur-sm border border-white/15 rounded-2xl px-3.5 py-2.5">
+      <div className="relative w-[68px] h-[68px] flex items-center justify-center">
+        <svg className="w-[68px] h-[68px] -rotate-90" viewBox="0 0 72 72" aria-hidden="true">
+          <circle
+            cx="36"
+            cy="36"
+            r={radius}
+            fill="none"
+            stroke="rgba(255,255,255,0.18)"
+            strokeWidth="5"
+          />
+          <circle
+            cx="36"
+            cy="36"
+            r={radius}
+            fill="none"
+            stroke="#2dd4bf"
+            strokeWidth="5"
+            strokeLinecap="round"
+            strokeDasharray={circumference}
+            strokeDashoffset={strokeDashoffset}
+            className="transition-all duration-300"
+          />
+        </svg>
+        <span className="absolute text-sm font-mono-num font-bold text-white">{clamped}%</span>
+      </div>
+      <div className="pr-1">
+        <p className="text-[11px] text-teal-200 font-medium">{label}</p>
+        <p className="text-xs text-slate-200 mt-0.5">Nhịp kỷ luật tuần</p>
+      </div>
+    </div>
+  );
 }
 
 export function TodayTab({
@@ -100,9 +163,15 @@ export function TodayTab({
   onGoToProfile,
   isFocusMode = false,
   onToggleFocusMode,
+  driveFolders = null,
+  isDriveConnected = false,
+  driveImagesCount = 0,
+  onOpenDriveVault,
 }: TodayTabProps) {
   const todayDateKey = getTodayDateKey();
   const todayLabel = formatDailyGoalDateLabel(todayDateKey);
+  const [heroImgFailed, setHeroImgFailed] = useState(false);
+
   const streak = useMemo(() => calculateDisciplineStreak(monthlyDailyGoals), [monthlyDailyGoals]);
   const overallMetrics = useMemo(
     () =>
@@ -182,6 +251,13 @@ export function TodayTab({
     }
   }, [isFocusMode]);
 
+  const activePrimarySport: SportOption = plan?.sport ?? goal?.sport ?? 'home_workout';
+  const heroImageUrl = SPORT_HERO_IMAGES[activePrimarySport] ?? SPORT_HERO_IMAGES.home_workout;
+
+  useEffect(() => {
+    setHeroImgFailed(false);
+  }, [heroImageUrl]);
+
   const toggleCommitmentTask = (taskId: string) => {
     setCheckedTaskIds((prev) => {
       const next = prev.includes(taskId) ? prev.filter((id) => id !== taskId) : [...prev, taskId];
@@ -219,54 +295,126 @@ export function TodayTab({
   if (!plan) {
     const canGenerate = Boolean(profile && goal && aiConsent);
     return (
-      <div className="space-y-4">
-        <SurfaceCard ariaLabel="Khởi động hệ thống kỷ luật">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
-            <span>Bảng điều khiển trung tâm</span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono-num">Hôm nay {todayLabel}</span>
-          </div>
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100 tracking-tight mt-1 text-balance">
-            Khởi động hệ thống kỷ luật của bạn
-          </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mt-2 leading-relaxed">
-            {canGenerate
-              ? 'Hồ sơ và mục tiêu của bạn đã sẵn sàng. Tạo chiến lược toàn thời hạn để nhận nhiệm vụ hằng ngày, khối lượng theo môn và lịch thực tế hôm nay.'
-              : 'AI Discipline Coach biến mục tiêu cá nhân thành lộ trình nhiều giai đoạn và cam kết rõ ràng mỗi ngày. Hãy hoàn tất hồ sơ và mục tiêu để bắt đầu.'}
-          </p>
+      <div className="space-y-5">
+        {/* Cinematic Empty-State Hero */}
+        <section
+          aria-label="Khởi động hệ thống kỷ luật"
+          className="relative rounded-3xl overflow-hidden bg-slate-900 border border-slate-200/90 dark:border-slate-800 min-h-[260px] sm:min-h-[300px]"
+        >
+          {!heroImgFailed ? (
+            <img
+              src={heroImageUrl}
+              alt="Không gian tập luyện kỷ luật buổi sáng"
+              referrerPolicy="no-referrer"
+              onError={() => setHeroImgFailed(true)}
+              className="absolute inset-0 w-full h-full object-cover"
+            />
+          ) : (
+            <div className="absolute inset-0 bg-gradient-to-br from-slate-900 via-teal-950 to-slate-900" />
+          )}
+          <div className="absolute inset-0 bg-gradient-to-r from-slate-950/92 via-slate-950/78 to-slate-950/45" />
 
-          <div className="mt-5 flex flex-col sm:flex-row gap-2.5">
-            {canGenerate ? (
-              <Button variant="primary" size="lg" onClick={onGeneratePlan} disabled={isGenerating}>
-                <Sparkles className="w-4 h-4" />
-                <span>
-                  {isGenerating
-                    ? 'Đang xây dựng chiến lược v2...'
-                    : 'Tạo chiến lược & Nhiệm vụ hôm nay'}
-                </span>
-              </Button>
-            ) : (
-              <>
-                {!profile && (
-                  <Button variant="primary" size="lg" onClick={onGoToProfile}>
-                    1. Điền Hồ sơ thể chất
+          <div className="relative p-6 sm:p-8 flex flex-col justify-between gap-6 text-white min-h-[260px] sm:min-h-[300px]">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-teal-200 font-medium">
+              <span>Bảng điều khiển trung tâm</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono-num">Hôm nay {todayLabel}</span>
+              <span aria-hidden="true">·</span>
+              <span>{isDriveConnected ? 'Đã liên kết Google Drive' : 'Chế độ Cục bộ'}</span>
+            </div>
+
+            <div className="max-w-2xl">
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-balance">
+                Khởi động hệ thống kỷ luật cá nhân của bạn
+              </h1>
+              <p className="text-sm text-slate-200 mt-2.5 leading-relaxed">
+                {canGenerate
+                  ? 'Hồ sơ và mục tiêu của bạn đã sẵn sàng. Tạo chiến lược toàn thời hạn hoặc kết hợp trực tiếp với tài khoản gemini.google.com để lưu kế hoạch thẳng vào Google Drive của bạn.'
+                  : 'Hoàn tất hồ sơ thể chất và mục tiêu cá nhân để AI Discipline Coach xây dựng chiến lược nhiều giai đoạn, đồng bộ thẳng lên Google Drive riêng của bạn.'}
+              </p>
+
+              <div className="mt-5 flex flex-wrap gap-2.5">
+                {canGenerate ? (
+                  <Button variant="primary" size="lg" onClick={onGeneratePlan} disabled={isGenerating}>
+                    <Sparkles className="w-4 h-4" />
+                    <span>
+                      {isGenerating
+                        ? 'Đang xây dựng chiến lược v2...'
+                        : 'Tạo chiến lược & Lưu vào Drive'}
+                    </span>
+                  </Button>
+                ) : (
+                  <>
+                    {!profile && (
+                      <Button variant="primary" size="lg" onClick={onGoToProfile}>
+                        1. Điền Hồ sơ thể chất
+                      </Button>
+                    )}
+                    <Button variant="secondary" size="lg" onClick={onGoToGoal}>
+                      {profile ? 'Thiết lập Mục tiêu & Tạo chiến lược' : '2. Thiết lập Mục tiêu'}
+                    </Button>
+                  </>
+                )}
+
+                {driveFolders && (
+                  <a
+                    href={driveFolders.rootFolderUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-h-[48px] px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-xs border border-white/25 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap transition-colors"
+                  >
+                    <FolderOpen className="w-4 h-4 text-teal-300" />
+                    <span>Mở thư mục Drive</span>
+                  </a>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div className="lg:col-span-7">
+            <DailyGoalTracker
+              dailyGoal={dailyGoal}
+              isSaving={isSavingDailyGoal}
+              isToggling={isTogglingDailyGoal}
+              onSave={onSaveDailyGoal}
+              onToggle={onToggleDailyGoal}
+            />
+          </div>
+
+          <div className="lg:col-span-5">
+            <SurfaceCard ariaLabel="Lối tắt Google Drive và Gemini cá nhân" className="space-y-3.5">
+              <div className="flex items-center gap-2">
+                <HardDrive className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Google Drive & Gemini cá nhân
+                </h2>
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                Ứng dụng không lưu dữ liệu khách hàng. Kế hoạch và ảnh tiến độ nằm trong Google Drive của bạn và có thể dùng trực tiếp với gemini.google.com.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {onOpenDriveVault && (
+                  <Button variant="secondary" size="md" onClick={onOpenDriveVault}>
+                    <FolderOpen className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
+                    <span>Mở kho lưu trữ Drive</span>
                   </Button>
                 )}
-                <Button variant="secondary" size="lg" onClick={onGoToGoal}>
-                  {profile ? 'Thiết lập Mục tiêu & Tạo chiến lược' : '2. Thiết lập Mục tiêu'}
-                </Button>
-              </>
-            )}
+                <a
+                  href={GEMINI_WEB_APP_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#16202B] hover:bg-slate-50 dark:hover:bg-[#1A2430] text-slate-800 dark:text-slate-100 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
+                  <span>gemini.google.com</span>
+                  <ExternalLink className="w-3 h-3 opacity-70" />
+                </a>
+              </div>
+            </SurfaceCard>
           </div>
-        </SurfaceCard>
-
-        <DailyGoalTracker
-          dailyGoal={dailyGoal}
-          isSaving={isSavingDailyGoal}
-          isToggling={isTogglingDailyGoal}
-          onSave={onSaveDailyGoal}
-          onToggle={onToggleDailyGoal}
-        />
+        </div>
       </div>
     );
   }
@@ -279,6 +427,9 @@ export function TodayTab({
 
   const workoutDays = plan.scheduleJson.filter((d) => !d.isRestDay);
   const checkedInWorkouts = workoutDays.filter((d) => completedDays.includes(d.dayIndex)).length;
+  const weeklyCheckInPercent =
+    workoutDays.length > 0 ? Math.round((checkedInWorkouts / workoutDays.length) * 100) : 0;
+
   const strategy = plan.strategyV2;
   const activePhase = strategy?.phases[0] ?? null;
   const activeSports =
@@ -304,7 +455,7 @@ export function TodayTab({
     ).length;
 
     return (
-      <div className="space-y-4 ds-fade-in">
+      <div className="max-w-3xl mx-auto space-y-4 ds-fade-in">
         <div
           role="region"
           aria-label="Thanh điều khiển chế độ tập trung"
@@ -541,7 +692,7 @@ export function TodayTab({
 
         {/* Ergonomic Thumb-Zone Sticky Bottom Action Bar */}
         <div className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#0F1720]/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-4 py-3 pb-safe">
-          <div className="max-w-4xl mx-auto flex items-center justify-between gap-3">
+          <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
             {!todayWorkout.isRestDay && (
               <div className="shrink-0">
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">Nhịp phiên tập</p>
@@ -580,46 +731,70 @@ export function TodayTab({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {(plan.isSimulated || plan.aiProvider === 'mock') && (
-        <AlertBanner tone="warning" title="Chế độ AI mô phỏng (DEV)">
-          Kế hoạch hiện tại được tạo từ Mock AI cho kiểm thử môi trường phát triển, không phải kết quả gọi Gemini production.
+        <AlertBanner tone="warning" title="Kế hoạch tạo cục bộ (có thể thay thế bằng gemini.google.com)">
+          Kế hoạch hiện tại được khởi tạo từ bộ khung chiến lược chuẩn nội bộ. Bạn có thể chuyển sang tab Mục tiêu để dùng chính tài khoản gemini.google.com của mình tạo hoặc tinh chỉnh kế hoạch.
         </AlertBanner>
       )}
 
-      {/* Central Header + Discipline KPIs */}
-      <SurfaceCard className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
-          <div>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
-              <span className="font-mono-num font-semibold text-teal-700 dark:text-teal-400">
-                Hôm nay {todayLabel}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>{timezone}</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono-num">Kế hoạch v{plan.versionNumber ?? 1}</span>
-              {activePhase && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    Giai đoạn {activePhase.phaseNumber}/{strategy?.phases.length ?? 1}
-                  </span>
-                </>
-              )}
+      {/* Cinematic Sport-Matched Hero Banner + Circular Progress Ring */}
+      <section
+        aria-label="Tổng quan kỷ luật hôm nay"
+        className="relative rounded-3xl overflow-hidden bg-slate-900 border border-slate-200/90 dark:border-slate-800"
+      >
+        {!heroImgFailed ? (
+          <img
+            src={heroImageUrl}
+            alt={`Ảnh cảm hứng bộ môn ${sportsLabel}`}
+            referrerPolicy="no-referrer"
+            onError={() => setHeroImgFailed(true)}
+            className="absolute inset-0 w-full h-full object-cover"
+          />
+        ) : (
+          <div className="absolute inset-0 bg-gradient-to-br from-slate-900 via-teal-950 to-slate-900" />
+        )}
+        <div className="absolute inset-0 bg-gradient-to-r from-slate-950/92 via-slate-950/75 to-slate-950/50" />
+
+        <div className="relative p-5 sm:p-8 space-y-6 text-white">
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-teal-200 font-medium">
+                <span className="font-mono-num">Hôm nay {todayLabel}</span>
+                <span aria-hidden="true">·</span>
+                <span>{timezone}</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono-num">v{plan.versionNumber ?? 1}</span>
+                {activePhase && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      Giai đoạn {activePhase.phaseNumber}/{strategy?.phases.length ?? 1}
+                    </span>
+                  </>
+                )}
+              </div>
+
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-balance">
+                {profile?.fullName
+                  ? `Trọng tâm kỷ luật hôm nay, ${profile.fullName}`
+                  : 'Trọng tâm kỷ luật hôm nay'}
+              </h1>
+
+              <p className="text-xs sm:text-sm text-slate-200">
+                {sportsLabel} · {GOAL_LABELS[plan.goalType]?.label ?? plan.goalType} ({plan.durationWeeks}{' '}
+                tuần)
+              </p>
             </div>
-            <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100 tracking-tight mt-1 text-balance">
-              {profile?.fullName
-                ? `Trọng tâm kỷ luật hôm nay, ${profile.fullName}`
-                : 'Trọng tâm kỷ luật hôm nay'}
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
-              {sportsLabel} · {GOAL_LABELS[plan.goalType]?.label ?? plan.goalType} ({plan.durationWeeks}{' '}
-              tuần)
-            </p>
+
+            <DisciplineProgressRing
+              percent={weeklyCheckInPercent}
+              label={`${checkedInWorkouts}/${workoutDays.length} buổi tuần này`}
+            />
           </div>
 
-          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+          {/* Action Strip */}
+          <div className="flex flex-wrap items-center gap-2.5">
             {onToggleFocusMode && todayWorkout && (
               <Button variant="primary" size="md" onClick={onToggleFocusMode}>
                 <Maximize2 className="w-3.5 h-3.5" />
@@ -627,294 +802,389 @@ export function TodayTab({
               </Button>
             )}
 
-            <Button variant="secondary" size="md" onClick={onGoToPlan}>
-              <CalendarDays className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-              <span>Mở toàn bộ lộ trình</span>
-            </Button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-100 dark:divide-slate-800">
-          <div className="py-2 sm:py-0 sm:pr-4">
-            <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1">
-              <Flame className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
-              <span>Chuỗi kỷ luật</span>
-            </p>
-            <p className="mt-1 text-lg sm:text-xl font-mono-num font-bold text-teal-700 dark:text-teal-400">
-              {streak.currentStreakDays} ngày
-            </p>
-          </div>
-
-          <div className="py-2 sm:py-0 pl-4 sm:px-4 border-l sm:border-l-0 border-slate-100 dark:border-slate-800">
-            <p className="text-xs text-slate-500 dark:text-slate-400">Check-in tuần này</p>
-            <p className="mt-1 text-lg sm:text-xl font-mono-num font-bold text-slate-900 dark:text-slate-100">
-              {checkedInWorkouts}/{workoutDays.length} buổi
-            </p>
-          </div>
-
-          <div className="py-2 sm:py-0 sm:px-4 pt-3 sm:pt-0">
-            <p className="text-xs text-slate-500 dark:text-slate-400">Tuần duy trì kỷ luật</p>
-            <p className="mt-1 text-lg sm:text-xl font-mono-num font-bold text-slate-900 dark:text-slate-100">
-              {overallMetrics.disciplinedWeeksCount} tuần
-            </p>
-          </div>
-
-          <div className="py-2 sm:py-0 pl-4 pt-3 sm:pt-0 border-l sm:border-l-0 border-slate-100 dark:border-slate-800">
-            <p className="text-xs text-slate-500 dark:text-slate-400">Chế độ an toàn</p>
-            <p
-              className={`mt-1 text-sm sm:text-base font-bold ${
-                plan.cautiousMode
-                  ? 'text-rose-700 dark:text-rose-400'
-                  : 'text-teal-700 dark:text-teal-400'
-              }`}
+            <button
+              type="button"
+              onClick={onGoToPlan}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-xs border border-white/20 text-white text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
             >
-              {plan.cautiousMode ? 'Thận trọng' : 'Tiêu chuẩn'}
-            </p>
-          </div>
-        </div>
-      </SurfaceCard>
+              <CalendarDays className="w-4 h-4 text-teal-300" />
+              <span>Toàn bộ lộ trình</span>
+            </button>
 
-      {/* Today's Workout Mission Card */}
-      {todayWorkout && (
-        <SurfaceCard ariaLabel="Buổi tập trọng tâm hôm nay" className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
+            {driveFolders ? (
+              <a
+                href={driveFolders.rootFolderUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 backdrop-blur-xs border border-white/20 text-white text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap transition-colors"
+              >
+                <FolderOpen className="w-4 h-4 text-teal-300" />
+                <span>Mở thư mục Drive</span>
+                <ExternalLink className="w-3 h-3 opacity-80" />
+              </a>
+            ) : (
+              onOpenDriveVault && (
+                <button
+                  type="button"
+                  onClick={onOpenDriveVault}
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 backdrop-blur-xs border border-white/20 text-white text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
+                >
+                  <HardDrive className="w-4 h-4 text-teal-300" />
+                  <span>Kết nối Google Drive</span>
+                </button>
+              )
+            )}
+          </div>
+
+          {/* Clean Full-Width 4-KPI Bar */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 border-t border-white/15">
             <div>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-                <span className="font-semibold text-slate-800 dark:text-slate-200">
-                  {todayWorkout.dayLabel}
-                </span>
-                {scheduledMeta?.dateKey && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="font-mono-num">
-                      {formatDailyGoalDateLabel(scheduledMeta.dateKey)}
-                    </span>
-                  </>
-                )}
-                <span aria-hidden="true">·</span>
-                <span className="font-mono-num inline-flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5" />
-                  Khung {timeWindow}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono-num">{todayWorkout.estimatedMinutes} phút</span>
-                <span aria-hidden="true">·</span>
-                <span>Cường độ {todayWorkout.intensity}</span>
-              </div>
-              <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 mt-1">
-                {todayWorkout.title}
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Trọng tâm: {todayWorkout.focusArea}
+              <p className="text-[11px] text-slate-300 flex items-center gap-1">
+                <Flame className="w-3.5 h-3.5 text-teal-300" />
+                <span>Chuỗi kỷ luật</span>
+              </p>
+              <p className="mt-1 text-lg sm:text-xl font-mono-num font-bold text-white">
+                {streak.currentStreakDays} ngày
               </p>
             </div>
 
-            <button
-              type="button"
-              disabled={togglingDayIndex === todayWorkout.dayIndex}
-              onClick={() => onToggleDayComplete(plan.id, todayWorkout.dayIndex)}
-              className={`min-h-[48px] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-all active:scale-[0.98] cursor-pointer disabled:opacity-60 ${
-                isTodayCheckedIn
-                  ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200 border border-teal-300 dark:border-teal-700'
-                  : 'bg-teal-700 dark:bg-teal-600 text-white hover:bg-teal-800 dark:hover:bg-teal-500'
-              }`}
-            >
-              {isTodayCheckedIn ? (
-                <>
-                  <CheckCircle2 className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-                  <span>Đã check-in hôm nay</span>
-                </>
-              ) : (
-                <>
-                  <Circle className="w-4 h-4" />
-                  <span>Check-in ngày hôm nay</span>
-                </>
-              )}
-            </button>
-          </div>
-
-          {strategy?.todayDirective && (
-            <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-              {strategy.todayDirective}
-            </p>
-          )}
-
-          {todayWorkout.isRestDay ? (
-            <div className="rounded-xl bg-slate-50 dark:bg-[#1A2430] border border-slate-200/70 dark:border-slate-800 p-4 text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-              Hôm nay là ngày phục hồi chủ động trong chiến lược. Tập trung ngủ đủ giấc, uống đủ nước và giãn cơ nhẹ để cơ thể sẵn sàng cho buổi tập kế tiếp.
+            <div>
+              <p className="text-[11px] text-slate-300">Check-in tuần này</p>
+              <p className="mt-1 text-lg sm:text-xl font-mono-num font-bold text-teal-300">
+                {checkedInWorkouts}/{workoutDays.length} buổi
+              </p>
             </div>
-          ) : (
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-                <span className="font-semibold text-slate-800 dark:text-slate-200">
-                  Nội dung chính ({todayWorkout.exercises.length} bài tập)
-                </span>
-                <div className="flex items-center gap-3">
-                  {onToggleFocusMode && (
-                    <button
-                      type="button"
-                      onClick={onToggleFocusMode}
-                      className="text-teal-700 dark:text-teal-400 hover:text-teal-800 dark:hover:text-teal-300 font-semibold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Maximize2 className="w-3.5 h-3.5" />
-                      <span>Bắt đầu tập trung</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={onGoToPlan}
-                    className="text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 font-medium inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <span>Xem chi tiết</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-              <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200/80 dark:border-slate-800 rounded-xl overflow-hidden">
-                {todayWorkout.exercises.slice(0, 4).map((ex, idx) => (
-                  <div
-                    key={`${ex.name}-${idx}`}
-                    className="px-3.5 py-2.5 bg-white dark:bg-[#16202B] flex items-center justify-between gap-3 text-xs sm:text-sm"
-                  >
-                    <span className="font-medium text-slate-900 dark:text-slate-100 truncate">
-                      <span className="font-mono-num text-teal-700 dark:text-teal-400 mr-1.5">
-                        0{idx + 1}.
-                      </span>
-                      {ex.name}
+
+            <div>
+              <p className="text-[11px] text-slate-300">Tuần duy trì kỷ luật</p>
+              <p className="mt-1 text-lg sm:text-xl font-mono-num font-bold text-white">
+                {overallMetrics.disciplinedWeeksCount} tuần
+              </p>
+            </div>
+
+            <div>
+              <p className="text-[11px] text-slate-300">Chế độ an toàn</p>
+              <p
+                className={`mt-1 text-sm sm:text-base font-bold ${
+                  plan.cautiousMode ? 'text-amber-300' : 'text-teal-300'
+                }`}
+              >
+                {plan.cautiousMode ? 'Thận trọng' : 'Tiêu chuẩn'}
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Spacious Desktop 2-Column Editorial Grid / Thumb-Friendly Mobile Stack */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <div className="lg:col-span-7 space-y-5">
+          {/* Today's Workout Mission Card */}
+          {todayWorkout && (
+            <SurfaceCard ariaLabel="Buổi tập trọng tâm hôm nay" className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
+                <div>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                    <span className="font-semibold text-slate-800 dark:text-slate-200">
+                      {todayWorkout.dayLabel}
                     </span>
-                    <span className="font-mono-num text-xs text-slate-600 dark:text-slate-300 shrink-0">
-                      {ex.sets} · {ex.repsOrDuration}
+                    {scheduledMeta?.dateKey && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono-num">
+                          {formatDailyGoalDateLabel(scheduledMeta.dateKey)}
+                        </span>
+                      </>
+                    )}
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono-num inline-flex items-center gap-1">
+                      <Clock className="w-3.5 h-3.5" />
+                      Khung {timeWindow}
                     </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono-num">{todayWorkout.estimatedMinutes} phút</span>
+                    <span aria-hidden="true">·</span>
+                    <span>Cường độ {todayWorkout.intensity}</span>
                   </div>
-                ))}
+                  <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 mt-1">
+                    {todayWorkout.title}
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Trọng tâm: {todayWorkout.focusArea}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={togglingDayIndex === todayWorkout.dayIndex}
+                  onClick={() => onToggleDayComplete(plan.id, todayWorkout.dayIndex)}
+                  className={`min-h-[48px] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-all active:scale-[0.98] cursor-pointer disabled:opacity-60 ${
+                    isTodayCheckedIn
+                      ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200 border border-teal-300 dark:border-teal-700'
+                      : 'bg-teal-700 dark:bg-teal-600 text-white hover:bg-teal-800 dark:hover:bg-teal-500'
+                  }`}
+                >
+                  {isTodayCheckedIn ? (
+                    <>
+                      <CheckCircle2 className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                      <span>Đã check-in hôm nay</span>
+                    </>
+                  ) : (
+                    <>
+                      <Circle className="w-4 h-4" />
+                      <span>Check-in ngày hôm nay</span>
+                    </>
+                  )}
+                </button>
               </div>
-            </div>
+
+              {strategy?.todayDirective && (
+                <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                  {strategy.todayDirective}
+                </p>
+              )}
+
+              {todayWorkout.isRestDay ? (
+                <div className="rounded-xl bg-slate-50 dark:bg-[#1A2430] border border-slate-200/70 dark:border-slate-800 p-4 text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                  Hôm nay là ngày phục hồi chủ động trong chiến lược. Tập trung ngủ đủ giấc, uống đủ nước và giãn cơ nhẹ để cơ thể sẵn sàng cho buổi tập kế tiếp.
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                    <span className="font-semibold text-slate-800 dark:text-slate-200">
+                      Nội dung chính ({todayWorkout.exercises.length} bài tập)
+                    </span>
+                    <div className="flex items-center gap-3">
+                      {onToggleFocusMode && (
+                        <button
+                          type="button"
+                          onClick={onToggleFocusMode}
+                          className="text-teal-700 dark:text-teal-400 hover:text-teal-800 dark:hover:text-teal-300 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Maximize2 className="w-3.5 h-3.5" />
+                          <span>Bắt đầu tập trung</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={onGoToPlan}
+                        className="text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 font-medium inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <span>Xem chi tiết</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200/80 dark:border-slate-800 rounded-xl overflow-hidden">
+                    {todayWorkout.exercises.slice(0, 5).map((ex, idx) => (
+                      <div
+                        key={`${ex.name}-${idx}`}
+                        className="px-4 py-3 bg-white dark:bg-[#16202B] flex items-center justify-between gap-3 text-xs sm:text-sm"
+                      >
+                        <span className="font-medium text-slate-900 dark:text-slate-100 truncate">
+                          <span className="font-mono-num text-teal-700 dark:text-teal-400 mr-1.5">
+                            0{idx + 1}.
+                          </span>
+                          {ex.name}
+                        </span>
+                        <span className="font-mono-num text-xs text-slate-600 dark:text-slate-300 shrink-0">
+                          {ex.sets} · {ex.repsOrDuration}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="rounded-xl bg-amber-50/70 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/70 px-4 py-3 text-xs text-amber-950 dark:text-amber-100 leading-relaxed flex items-start gap-2">
+                {plan.cautiousMode ? (
+                  <ShieldAlert className="w-4 h-4 text-rose-700 dark:text-rose-400 shrink-0 mt-0.5" />
+                ) : (
+                  <ShieldCheck className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5" />
+                )}
+                <span>
+                  <strong className="font-semibold">An toàn hôm nay: </strong>
+                  {todayWorkout.safetyNote}
+                </span>
+              </div>
+            </SurfaceCard>
           )}
 
-          <div className="rounded-xl bg-amber-50/70 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/70 px-4 py-3 text-xs text-amber-950 dark:text-amber-100 leading-relaxed flex items-start gap-2">
-            {plan.cautiousMode ? (
-              <ShieldAlert className="w-4 h-4 text-rose-700 dark:text-rose-400 shrink-0 mt-0.5" />
-            ) : (
-              <ShieldCheck className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5" />
-            )}
-            <span>
-              <strong className="font-semibold">An toàn hôm nay: </strong>
-              {todayWorkout.safetyNote}
-            </span>
-          </div>
-        </SurfaceCard>
-      )}
-
-      {/* Strategy-generated Daily Commitments Checklist */}
-      {commitments.length > 0 && (
-        <SurfaceCard ariaLabel="Nhiệm vụ hằng ngày từ chiến lược" className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-            <div className="flex items-center gap-2">
-              <Compass className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
-              <div>
-                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 tracking-tight">
-                  Cam kết hành động hôm nay từ chiến lược
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Sinh tự động từ chiến lược đa giai đoạn & quy tắc an toàn của bạn
-                </p>
-              </div>
-            </div>
-            <span className="text-xs font-mono-num font-semibold text-teal-700 dark:text-teal-400">
-              {completedCommitmentsCount}/{commitments.length} hoàn thành
-            </span>
-          </div>
-
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {commitments.map((task) => {
-              const checked = checkedTaskIds.includes(task.id);
-              return (
-                <button
-                  key={task.id}
-                  type="button"
-                  onClick={() => toggleCommitmentTask(task.id)}
-                  className="w-full py-3 flex items-start gap-3 text-left transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40 rounded-xl px-2 -mx-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-teal-600 dark:focus-visible:outline-teal-400"
-                >
-                  {checked ? (
-                    <CheckCircle2 className="w-5 h-5 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5" />
-                  ) : (
-                    <Circle className="w-5 h-5 text-slate-300 dark:text-slate-600 shrink-0 mt-0.5" />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span
-                        className={`text-sm font-semibold ${
-                          checked
-                            ? 'line-through text-slate-400 dark:text-slate-500'
-                            : 'text-slate-900 dark:text-slate-100'
-                        }`}
-                      >
-                        {task.title}
-                      </span>
-                      <span className="text-[11px] font-mono-num text-slate-500 dark:text-slate-400 shrink-0">
-                        {CATEGORY_LABELS[task.category] ?? task.category} · {task.estimatedMinutes}p
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-                      {task.detail}
+          {/* Strategy-generated Daily Commitments Checklist */}
+          {commitments.length > 0 && (
+            <SurfaceCard ariaLabel="Nhiệm vụ hằng ngày từ chiến lược" className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+                <div className="flex items-center gap-2">
+                  <Compass className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 tracking-tight">
+                      Cam kết hành động hôm nay từ chiến lược
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Sinh tự động từ chiến lược đa giai đoạn & quy tắc an toàn của bạn
                     </p>
                   </div>
-                </button>
-              );
-            })}
-          </div>
-        </SurfaceCard>
-      )}
+                </div>
+                <span className="text-xs font-mono-num font-semibold text-teal-700 dark:text-teal-400">
+                  {completedCommitmentsCount}/{commitments.length} hoàn thành
+                </span>
+              </div>
 
-      {/* Personal Micro Daily Goal Tracker synced to Firestore */}
-      <DailyGoalTracker
-        dailyGoal={dailyGoal}
-        isSaving={isSavingDailyGoal}
-        isToggling={isTogglingDailyGoal}
-        onSave={onSaveDailyGoal}
-        onToggle={onToggleDailyGoal}
-      />
-
-      {/* Strategic Compass Footer Card */}
-      {strategy && (
-        <SurfaceCard className="space-y-3">
-          <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-            <div className="flex items-center gap-2">
-              <Target className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                La bàn chiến lược & Đánh giá định kỳ
-              </h2>
-            </div>
-            <button
-              type="button"
-              onClick={onGoToGoal}
-              className="text-xs font-semibold text-teal-700 dark:text-teal-400 hover:text-teal-800 dark:hover:text-teal-300 cursor-pointer"
-            >
-              Điều chỉnh mục tiêu
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs leading-relaxed">
-            <div>
-              <p className="font-semibold text-slate-800 dark:text-slate-200">Mục tiêu cuối cùng</p>
-              <p className="text-slate-600 dark:text-slate-400 mt-0.5">{strategy.ultimateGoal}</p>
-            </div>
-            <div>
-              <p className="font-semibold text-slate-800 dark:text-slate-200">Lịch đánh giá lại</p>
-              <p className="text-slate-600 dark:text-slate-400 mt-0.5">
-                {strategy.reassessmentSchedule}
-              </p>
-            </div>
-          </div>
-
-          {strategy.stopAndEscalateCriteria[0] && (
-            <p className="text-xs text-rose-900 dark:text-rose-200 bg-rose-50/70 dark:bg-rose-950/45 border border-rose-200 dark:border-rose-800/70 rounded-xl px-3.5 py-2.5">
-              <strong className="font-semibold">Ngưỡng dừng an toàn: </strong>
-              {strategy.stopAndEscalateCriteria[0]}
-            </p>
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                {commitments.map((task) => {
+                  const checked = checkedTaskIds.includes(task.id);
+                  return (
+                    <button
+                      key={task.id}
+                      type="button"
+                      onClick={() => toggleCommitmentTask(task.id)}
+                      className="w-full py-3 flex items-start gap-3 text-left transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40 rounded-xl px-2 -mx-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-teal-600 dark:focus-visible:outline-teal-400"
+                    >
+                      {checked ? (
+                        <CheckCircle2 className="w-5 h-5 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5" />
+                      ) : (
+                        <Circle className="w-5 h-5 text-slate-300 dark:text-slate-600 shrink-0 mt-0.5" />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span
+                            className={`text-sm font-semibold ${
+                              checked
+                                ? 'line-through text-slate-400 dark:text-slate-500'
+                                : 'text-slate-900 dark:text-slate-100'
+                            }`}
+                          >
+                            {task.title}
+                          </span>
+                          <span className="text-[11px] font-mono-num text-slate-500 dark:text-slate-400 shrink-0">
+                            {CATEGORY_LABELS[task.category] ?? task.category} · {task.estimatedMinutes}p
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                          {task.detail}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </SurfaceCard>
           )}
-        </SurfaceCard>
-      )}
+        </div>
+
+        {/* Right Editorial Rail: Daily Goal + Drive Vault & Personal Gemini Quick Card + Compass */}
+        <div className="lg:col-span-5 space-y-5">
+          <DailyGoalTracker
+            dailyGoal={dailyGoal}
+            isSaving={isSavingDailyGoal}
+            isToggling={isTogglingDailyGoal}
+            onSave={onSaveDailyGoal}
+            onToggle={onToggleDailyGoal}
+          />
+
+          <SurfaceCard ariaLabel="Kho Google Drive & Trợ lý Gemini cá nhân" className="space-y-4">
+            <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Quyền riêng tư · Không lưu dữ liệu tại app
+                </p>
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 tracking-tight mt-0.5">
+                  Google Drive & Gemini của bạn
+                </h2>
+              </div>
+              <HardDrive className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0 mt-1" />
+            </div>
+
+            {isDriveConnected && driveFolders ? (
+              <div className="space-y-2.5">
+                <a
+                  href={driveFolders.plansFolderUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[48px] px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#16202B] hover:border-teal-600 dark:hover:border-teal-500 flex items-center justify-between gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100 transition-colors"
+                >
+                  <span>Thư mục Kế hoạch & Dữ liệu</span>
+                  <ExternalLink className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+                </a>
+
+                <a
+                  href={driveFolders.imagesFolderUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[48px] px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#16202B] hover:border-teal-600 dark:hover:border-teal-500 flex items-center justify-between gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100 transition-colors"
+                >
+                  <span>
+                    Thư mục Hình ảnh tiến độ ({driveImagesCount} ảnh)
+                  </span>
+                  <ExternalLink className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+                </a>
+              </div>
+            ) : (
+              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                Kết nối Google Drive trong mục Hồ sơ để tự động tạo và mở thư mục lưu kế hoạch, ảnh tiến độ ngay trên tài khoản của bạn.
+              </p>
+            )}
+
+            <div className="flex flex-wrap gap-2 pt-1">
+              {onOpenDriveVault && (
+                <Button variant="secondary" size="md" onClick={onOpenDriveVault} className="flex-1">
+                  <FolderOpen className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
+                  <span>Quản lý ảnh & Drive</span>
+                </Button>
+              )}
+              <a
+                href={GEMINI_WEB_APP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Mở Gemini</span>
+              </a>
+            </div>
+          </SurfaceCard>
+
+          {strategy && (
+            <SurfaceCard className="space-y-3">
+              <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+                <div className="flex items-center gap-2">
+                  <Target className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    La bàn chiến lược & Đánh giá định kỳ
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={onGoToGoal}
+                  className="text-xs font-semibold text-teal-700 dark:text-teal-400 hover:text-teal-800 dark:hover:text-teal-300 cursor-pointer"
+                >
+                  Điều chỉnh
+                </button>
+              </div>
+
+              <div className="space-y-2.5 text-xs leading-relaxed">
+                <div>
+                  <p className="font-semibold text-slate-800 dark:text-slate-200">Mục tiêu cuối cùng</p>
+                  <p className="text-slate-600 dark:text-slate-400 mt-0.5">{strategy.ultimateGoal}</p>
+                </div>
+                <div>
+                  <p className="font-semibold text-slate-800 dark:text-slate-200">Lịch đánh giá lại</p>
+                  <p className="text-slate-600 dark:text-slate-400 mt-0.5">
+                    {strategy.reassessmentSchedule}
+                  </p>
+                </div>
+              </div>
+
+              {strategy.stopAndEscalateCriteria[0] && (
+                <p className="text-xs text-rose-900 dark:text-rose-200 bg-rose-50/70 dark:bg-rose-950/45 border border-rose-200 dark:border-rose-800/70 rounded-xl px-3.5 py-2.5">
+                  <strong className="font-semibold">Ngưỡng dừng an toàn: </strong>
+                  {strategy.stopAndEscalateCriteria[0]}
+                </p>
+              )}
+            </SurfaceCard>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
