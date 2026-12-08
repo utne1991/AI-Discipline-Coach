@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   BatteryCharging,
+  BellRing,
   Bluetooth,
   BluetoothConnected,
   CalendarPlus,
@@ -13,6 +14,7 @@ import {
   Square,
   Watch,
 } from 'lucide-react';
+import { sendSmartwatchWristReminder } from '../lib/focusWorkoutTools.ts';
 import { getTodayDateKey, type DailyGoalData } from '../lib/dailyGoal.ts';
 import {
   buildCombinedDisciplineCsv,
@@ -227,7 +229,7 @@ export function SmartwatchSyncPanel({
       const hrSummary = recordedBpm > 0 ? ` · Nhịp tim TB ${recordedBpm} BPM` : '';
       setStatusMessage({
         type: 'success',
-        text: `Đã lưu phiên theo dõi (${formatElapsedDuration(sessionElapsedSeconds)}${hrSummary}) vào hồ sơ Firebase.`,
+        text: `Đã lưu phiên theo dõi (${formatElapsedDuration(sessionElapsedSeconds)}${hrSummary}) vào kho lưu trữ cá nhân.`,
       });
     }
   };
@@ -247,9 +249,37 @@ export function SmartwatchSyncPanel({
     if (ok) {
       setStatusMessage({
         type: 'success',
-        text: 'Đã lưu cấu hình kết nối đồng hồ thông minh vào Firebase.',
+        text: 'Đã lưu cấu hình kết nối đồng hồ thông minh vào kho lưu trữ cá nhân.',
       });
     }
+  };
+
+  const handleTestWristNotification = async () => {
+    setStatusMessage(null);
+    if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+      try {
+        await Notification.requestPermission();
+      } catch {
+        // Ignore permission prompt error
+      }
+    }
+    const result = sendSmartwatchWristReminder({
+      title: `AI Discipline Coach · Nhắc nhở trên ${deviceName || 'Đồng hồ'}`,
+      body: `Thông báo tập luyện thử lúc ${reminderTime || '07:00'}. Điện thoại sẽ tự phản chiếu nhắc nhở này lên cổ tay.`,
+      tag: `adc-smartwatch-test-${Date.now()}`,
+      vibrate: true,
+    });
+    setStatusMessage(
+      result.delivered
+        ? {
+            type: 'success',
+            text: 'Đã gửi thông báo thử! Kiểm tra cổ tay trên Apple Watch / Galaxy Watch / Garmin đã ghép nối với điện thoại.',
+          }
+        : {
+            type: 'error',
+            text: result.reason ?? 'Chưa thể gửi thông báo nhắc lên đồng hồ.',
+          }
+    );
   };
 
   const handleDownloadIcsSchedule = async () => {
@@ -515,10 +545,16 @@ export function SmartwatchSyncPanel({
               </span>
             </label>
 
-            <Button type="submit" variant="secondary" size="md" disabled={isSaving}>
-              <Save className="w-3.5 h-3.5" />
-              <span>{isSaving ? 'Đang lưu...' : 'Lưu thiết bị vào Firebase'}</span>
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" variant="secondary" size="md" onClick={handleTestWristNotification}>
+                <BellRing className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
+                <span>Gửi thử nhắc lên đồng hồ</span>
+              </Button>
+              <Button type="submit" variant="secondary" size="md" disabled={isSaving}>
+                <Save className="w-3.5 h-3.5" />
+                <span>{isSaving ? 'Đang lưu...' : 'Lưu thiết bị đồng hồ'}</span>
+              </Button>
+            </div>
           </div>
         </form>
 

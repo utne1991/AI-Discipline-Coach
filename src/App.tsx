@@ -1261,6 +1261,12 @@ export default function App() {
                 isDriveConnected={isDriveConnected}
                 driveImagesCount={driveImages.length}
                 onOpenDriveVault={handleJumpToDriveVault}
+                smartwatchConnection={smartwatchConnection}
+                isSavingSmartwatch={isSavingSmartwatch}
+                reminderTime={savedReminder?.reminderTime ?? reminderForm.reminderTime}
+                onSaveSmartwatchConnection={handleSaveSmartwatchConnection}
+                notificationPermission={notificationPermission}
+                onRequestNotificationPermission={handleRequestNotificationPermission}
               />
             )}
 

@@ -30,7 +30,14 @@ import {
 } from '../lib/dailyGoal.ts';
 import { calculateOverallDisciplineProgress } from '../lib/overallProgress.ts';
 import { GEMINI_WEB_APP_URL } from '../lib/personalGeminiBridge.ts';
+import type { BrowserNotificationPermission } from '../lib/browserReminder.ts';
+import {
+  DEFAULT_WRIST_REMINDER_PREFS,
+  sendSmartwatchWristReminder,
+  type WristReminderPreferences,
+} from '../lib/focusWorkoutTools.ts';
 import type { DriveWorkspaceFolders } from '../lib/googleDriveStorage.ts';
+import type { SmartwatchConnectionData } from '../lib/smartwatch.ts';
 import { resolveTodayScheduledDay } from '../services/strategyEngineV2.ts';
 import {
   GOAL_LABELS,
@@ -41,6 +48,7 @@ import {
   type SportOption,
   type WorkoutPlanData,
 } from '../shared/types.ts';
+import { FocusModeToolkit } from './FocusModeToolkit.tsx';
 import { DailyGoalTracker } from './PlanTab.tsx';
 import { AlertBanner, Button, SurfaceCard } from './ui/DesignSystem.tsx';
 
@@ -77,6 +85,12 @@ interface TodayTabProps {
   isDriveConnected?: boolean;
   driveImagesCount?: number;
   onOpenDriveVault?: () => void;
+  smartwatchConnection?: SmartwatchConnectionData | null;
+  isSavingSmartwatch?: boolean;
+  reminderTime?: string;
+  onSaveSmartwatchConnection?: (input: Partial<SmartwatchConnectionData>) => Promise<boolean>;
+  notificationPermission?: BrowserNotificationPermission;
+  onRequestNotificationPermission?: () => Promise<void>;
 }
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -167,6 +181,12 @@ export function TodayTab({
   isDriveConnected = false,
   driveImagesCount = 0,
   onOpenDriveVault,
+  smartwatchConnection = null,
+  isSavingSmartwatch = false,
+  reminderTime = '07:00',
+  onSaveSmartwatchConnection,
+  notificationPermission = 'default',
+  onRequestNotificationPermission,
 }: TodayTabProps) {
   const todayDateKey = getTodayDateKey();
   const todayLabel = formatDailyGoalDateLabel(todayDateKey);
@@ -229,6 +249,40 @@ export function TodayTab({
     setCheckedExerciseIndices([]);
   }, [sessionExercisesStorageKey]);
 
+  const [wristReminderPrefs, setWristReminderPrefs] = useState<WristReminderPreferences>(() => {
+    try {
+      const raw = window.localStorage.getItem('adc_wrist_reminder_prefs_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<WristReminderPreferences>;
+        return { ...DEFAULT_WRIST_REMINDER_PREFS, ...parsed };
+      }
+    } catch {
+      // Ignore storage error
+    }
+    return DEFAULT_WRIST_REMINDER_PREFS;
+  });
+
+  const [focusLiveSummary, setFocusLiveSummary] = useState<{
+    metronomeRunning: boolean;
+    metronomeBpm: number;
+    liveHeartRate: number | null;
+    watchConnectedName: string | null;
+  }>({
+    metronomeRunning: false,
+    metronomeBpm: 60,
+    liveHeartRate: null,
+    watchConnectedName: null,
+  });
+
+  const handleUpdateWristReminderPrefs = (next: WristReminderPreferences) => {
+    setWristReminderPrefs(next);
+    try {
+      window.localStorage.setItem('adc_wrist_reminder_prefs_v1', JSON.stringify(next));
+    } catch {
+      // Ignore storage error
+    }
+  };
+
   useEffect(() => {
     if (!restTimer || !restTimer.running || restTimer.remainingSeconds <= 0) {
       return;
@@ -237,13 +291,27 @@ export function TodayTab({
       setRestTimer((prev) => {
         if (!prev || !prev.running) return prev;
         if (prev.remainingSeconds <= 1) {
+          if (wristReminderPrefs.enabled && wristReminderPrefs.notifyOnRestComplete) {
+            sendSmartwatchWristReminder({
+              title: 'Hết giờ nghỉ · Vào hiệp tiếp theo!',
+              body: `Đã hết thời gian nghỉ cho bài "${prev.exerciseName}". Sẵn sàng tiếp tục đúng nhịp kỷ luật.`,
+              tag: `adc-rest-complete-${Date.now()}`,
+              vibrate: wristReminderPrefs.vibrateDevice,
+            });
+          }
           return { ...prev, remainingSeconds: 0, running: false };
         }
         return { ...prev, remainingSeconds: prev.remainingSeconds - 1 };
       });
     }, 1000);
     return () => window.clearInterval(timerId);
-  }, [restTimer?.running, restTimer?.remainingSeconds]);
+  }, [
+    restTimer?.running,
+    restTimer?.remainingSeconds,
+    wristReminderPrefs.enabled,
+    wristReminderPrefs.notifyOnRestComplete,
+    wristReminderPrefs.vibrateDevice,
+  ]);
 
   useEffect(() => {
     if (!isFocusMode) {
@@ -470,6 +538,22 @@ export function TodayTab({
               <span className="truncate">{todayWorkout.dayLabel}</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono-num whitespace-nowrap">{todayWorkout.estimatedMinutes}p</span>
+              {focusLiveSummary.metronomeRunning && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono-num font-semibold text-teal-700 dark:text-teal-400 whitespace-nowrap">
+                    {focusLiveSummary.metronomeBpm} BPM
+                  </span>
+                </>
+              )}
+              {focusLiveSummary.liveHeartRate !== null && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono-num font-semibold text-rose-600 dark:text-rose-400 whitespace-nowrap">
+                    {focusLiveSummary.liveHeartRate} ♥
+                  </span>
+                </>
+              )}
             </div>
           </div>
 
@@ -480,6 +564,25 @@ export function TodayTab({
             </Button>
           )}
         </div>
+
+        <FocusModeToolkit
+          plan={plan}
+          profile={profile}
+          todayTitle={todayWorkout.title}
+          reminderTime={reminderTime}
+          smartwatchConnection={smartwatchConnection}
+          isSavingSmartwatch={isSavingSmartwatch}
+          onSaveSmartwatchConnection={
+            onSaveSmartwatchConnection ?? (async () => false)
+          }
+          notificationPermission={notificationPermission}
+          onRequestNotificationPermission={
+            onRequestNotificationPermission ?? (async () => {})
+          }
+          wristReminderPrefs={wristReminderPrefs}
+          onWristReminderPrefsChange={handleUpdateWristReminderPrefs}
+          onLiveStatusSummaryChange={setFocusLiveSummary}
+        />
 
         {restTimer && (
           <section
