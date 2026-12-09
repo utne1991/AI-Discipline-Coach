@@ -7,6 +7,7 @@ import {
   Flame,
   History,
   Pencil,
+  PlayCircle,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
@@ -39,10 +40,12 @@ import {
   type ProfileData,
   type SportOption,
   type WorkoutDay,
+  type WorkoutExercise,
   type WorkoutPlanData,
 } from '../shared/types.ts';
 import type { SmartwatchConnectionData } from '../lib/smartwatch.ts';
 import { useTheme } from '../contexts/ThemeContext.tsx';
+import { ExerciseGuideSheet } from './ExerciseGuideSheet.tsx';
 import {
   PersonalArchiveExportPanel,
   SmartwatchSyncPanel,
@@ -1298,6 +1301,7 @@ export function PlanTab({
 }: PlanTabProps) {
   const [selectedDayIndex, setSelectedDayIndex] = useState<number>(1);
   const [inspectedPlanId, setInspectedPlanId] = useState<number | null>(plan?.id ?? null);
+  const [guidedExercise, setGuidedExercise] = useState<WorkoutExercise | null>(null);
 
   useEffect(() => {
     setSelectedDayIndex(1);
@@ -1699,7 +1703,7 @@ export function PlanTab({
             ) : (
               <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden">
                 {activeDay.exercises.map((ex, idx) => (
-                  <div key={`${ex.name}-${idx}`} className="p-4 bg-white dark:bg-[#16202B]">
+                  <div key={`${ex.name}-${idx}`} className="p-4 bg-white dark:bg-[#16202B] space-y-2">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -1716,12 +1720,22 @@ export function PlanTab({
                       </div>
                     </div>
 
-                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-                      {ex.restSeconds > 0 && (
-                        <span className="font-mono-num">Nghỉ {ex.restSeconds} giây</span>
-                      )}
-                      {ex.restSeconds > 0 && <span aria-hidden="true">·</span>}
-                      <span className="text-slate-600 dark:text-slate-300">{ex.note}</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
+                        {ex.restSeconds > 0 && (
+                          <span className="font-mono-num">Nghỉ {ex.restSeconds} giây</span>
+                        )}
+                        {ex.restSeconds > 0 && <span aria-hidden="true">·</span>}
+                        <span className="text-slate-600 dark:text-slate-300">{ex.note}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setGuidedExercise(ex)}
+                        className="min-h-[36px] px-3 py-1 rounded-xl border border-teal-200 dark:border-teal-800 bg-teal-50/70 dark:bg-teal-950/40 text-teal-800 dark:text-teal-300 hover:bg-teal-100/80 dark:hover:bg-teal-950/70 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                      >
+                        <PlayCircle className="w-3.5 h-3.5" />
+                        <span>Hướng dẫn</span>
+                      </button>
                     </div>
                   </div>
                 ))}
@@ -1735,6 +1749,13 @@ export function PlanTab({
           </div>
         </SurfaceCard>
       )}
+
+      <ExerciseGuideSheet
+        open={Boolean(guidedExercise)}
+        onClose={() => setGuidedExercise(null)}
+        exercise={guidedExercise}
+        sport={resolvedPlan.sport}
+      />
 
       <SmartwatchSyncPanel
         plan={plan}

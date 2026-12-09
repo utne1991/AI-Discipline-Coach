@@ -432,6 +432,213 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "UserSquadMembership": {
+      "title": "UserSquadMembership",
+      "description": "Owner-only pointer linking a signed-in user to a Buddy Squad they created or joined.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "squadId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "squadName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "role": {
+          "type": "string",
+          "enum": ["creator", "member"]
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "squadId", "squadName", "role", "joinedAt", "updatedAt"]
+    },
+    "BuddySquad": {
+      "title": "BuddySquad",
+      "description": "Minimal non-PII social accountability squad keyed by its 6-character uppercase invite code.",
+      "type": "object",
+      "properties": {
+        "squadId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "inviteCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "weeklyGoalLabel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "creatorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberCount": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "squadId",
+        "inviteCode",
+        "name",
+        "weeklyGoalLabel",
+        "creatorUid",
+        "memberCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BuddySquadMember": {
+      "title": "BuddySquadMember",
+      "description": "Non-PII squad member summary showing display nickname, discipline streak, and latest check-in dateKey.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "squadId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "nickname": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "role": {
+          "type": "string",
+          "enum": ["creator", "member"]
+        },
+        "streakDays": {
+          "type": "integer"
+        },
+        "weeklyCheckIns": {
+          "type": "integer"
+        },
+        "lastCheckInDateKey": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "primarySportLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "squadId",
+        "nickname",
+        "role",
+        "streakDays",
+        "weeklyCheckIns",
+        "lastCheckInDateKey",
+        "primarySportLabel",
+        "joinedAt",
+        "updatedAt"
+      ]
+    },
+    "BuddySquadNudge": {
+      "title": "BuddySquadNudge",
+      "description": "Real-time workout reminder nudge sent between members of the same Buddy Squad.",
+      "type": "object",
+      "properties": {
+        "squadId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "fromUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fromNickname": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "toUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "squadId",
+        "fromUid",
+        "fromNickname",
+        "toUid",
+        "message",
+        "read",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -476,6 +683,30 @@
         "$ref": "#/entities/DailyGoal"
       },
       "description": "Per-day mini discipline goal and completion status keyed by YYYY-MM-DD."
+    },
+    "/users/{userId}/squadMemberships/{squadId}": {
+      "schema": {
+        "$ref": "#/entities/UserSquadMembership"
+      },
+      "description": "Owner-only list of Buddy Squads the user belongs to."
+    },
+    "/squads/{squadId}": {
+      "schema": {
+        "$ref": "#/entities/BuddySquad"
+      },
+      "description": "Minimal non-PII Buddy Squad metadata keyed by 6-char invite code."
+    },
+    "/squads/{squadId}/members/{memberUid}": {
+      "schema": {
+        "$ref": "#/entities/BuddySquadMember"
+      },
+      "description": "Squad member streak and today check-in status (non-PII, member-only access)."
+    },
+    "/squads/{squadId}/nudges/{nudgeId}": {
+      "schema": {
+        "$ref": "#/entities/BuddySquadNudge"
+      },
+      "description": "Real-time workout reminder nudges between squad members."
     }
   }
 }

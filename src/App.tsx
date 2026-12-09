@@ -3,6 +3,7 @@ import type { User } from 'firebase/auth';
 import {
   Bell,
   CalendarDays,
+  ChevronDown,
   Compass,
   ExternalLink,
   FolderOpen,
@@ -16,6 +17,7 @@ import {
   Sun,
   Target,
   UserRound,
+  Users,
 } from 'lucide-react';
 import {
   clearDriveAccessToken,
@@ -58,13 +60,35 @@ import {
   type BrowserNotificationPermission,
 } from './lib/browserReminder.ts';
 import { DEFAULT_REMINDER_SETTINGS, type ReminderSettings } from './lib/firestoreReminder.ts';
-import { getCurrentMonthKey, getTodayDateKey, type DailyGoalData } from './lib/dailyGoal.ts';
+import {
+  calculateDisciplineStreak,
+  getCurrentMonthKey,
+  getTodayDateKey,
+  type DailyGoalData,
+} from './lib/dailyGoal.ts';
+import { sendSmartwatchWristReminder } from './lib/focusWorkoutTools.ts';
 import {
   DEFAULT_SMARTWATCH_CONNECTION,
   sanitizeSmartwatchConnection,
   type SmartwatchConnectionData,
 } from './lib/smartwatch.ts';
+import {
+  isValidInviteCode,
+  normalizeInviteCode,
+  readLocalDemoSquad,
+  subscribeSquadDetails,
+  subscribeSquadMembers,
+  subscribeSquadNudges,
+  subscribeUserSquadMemberships,
+  syncMySquadProgress,
+  type BuddySquadMemberRecord,
+  type BuddySquadNudgeRecord,
+  type BuddySquadRecord,
+  type MemberProgressSnapshot,
+  type UserSquadMembershipRecord,
+} from './lib/buddySquadStore.ts';
 import { AuthGate } from './components/AuthGate.tsx';
+import { BuddySquadTab } from './components/BuddySquadTab.tsx';
 import { TodayTab } from './components/TodayTab.tsx';
 import { ProfileTab } from './components/ProfileTab.tsx';
 import { GoalTab } from './components/GoalTab.tsx';
@@ -74,6 +98,7 @@ import { PersonalGeminiBridge } from './components/PersonalGeminiBridge.tsx';
 import { buildDefaultGoalForSprint2 } from './services/strategyEngineV2.ts';
 import {
   CONSENT_POLICY_VERSION,
+  SPORT_LABELS,
   evaluateSafetyProfile,
   type ConsentRecord,
   type GoalData,
@@ -81,7 +106,7 @@ import {
   type WorkoutPlanData,
 } from './shared/types.ts';
 
-type AppTab = 'today' | 'plan' | 'goal' | 'profile';
+type AppTab = 'today' | 'plan' | 'buddies' | 'goal' | 'profile';
 
 const HERO_IMAGE_PATH = '/src/assets/images/hero_running_dawn_1796129436442.jpg';
 const LOCAL_VAULT_STORAGE_KEY = 'adc_zero_server_local_vault_v1';
@@ -148,6 +173,7 @@ interface FeedbackState {
   message: string;
   actionHref?: string;
   actionLabel?: string;
+  onActionClick?: () => void;
 }
 
 export default function App() {
@@ -194,7 +220,31 @@ export default function App() {
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [isSavingGoal, setIsSavingGoal] = useState(false);
   const [isGeneratingPlan, setIsGeneratingPlan] = useState(false);
+  const [generationStageText, setGenerationStageText] = useState<string>('');
+  const [showManualGeminiBridge, setShowManualGeminiBridge] = useState(false);
   const [togglingDayIndex, setTogglingDayIndex] = useState<number | null>(null);
+
+  const [pendingJoinCode, setPendingJoinCode] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const code = normalizeInviteCode(
+        new URLSearchParams(window.location.search).get('join') ?? ''
+      );
+      return isValidInviteCode(code) ? code : null;
+    } catch {
+      return null;
+    }
+  });
+  const pendingJoinCodeRef = useRef<string | null>(pendingJoinCode);
+  pendingJoinCodeRef.current = pendingJoinCode;
+
+  const [squadMemberships, setSquadMemberships] = useState<UserSquadMembershipRecord[]>([]);
+  const [activeSquadId, setActiveSquadId] = useState<string | null>(null);
+  const [activeSquad, setActiveSquad] = useState<BuddySquadRecord | null>(null);
+  const [squadMembers, setSquadMembers] = useState<BuddySquadMemberRecord[]>([]);
+  const [squadNudges, setSquadNudges] = useState<BuddySquadNudgeRecord[]>([]);
+  const seenNudgeIdsRef = useRef<Set<string>>(new Set());
+  const hasLoadedInitialNudgesRef = useRef<boolean>(false);
 
   const [savedReminder, setSavedReminder] = useState<ReminderSettings | null>(null);
   const [reminderForm, setReminderForm] = useState<ReminderSettings>(() => ({
@@ -268,12 +318,11 @@ export default function App() {
 
       setLastSyncedAt(data.updatedAt);
 
-      if (sortedPlans.length > 0) {
-        setActiveTab('today');
-      } else if (data.profile) {
-        setActiveTab('goal');
+      if (pendingJoinCodeRef.current) {
+        setActiveTab('buddies');
       } else {
-        setActiveTab('profile');
+        // Always greet users on TodayTab — first-time users see the 30s 3-step visual wizard directly
+        setActiveTab('today');
       }
     },
     []
@@ -414,6 +463,150 @@ export default function App() {
     return () => window.clearInterval(timerId);
   }, [activeUid, savedReminder]);
 
+  // Real-time Firestore Buddy Squad subscriptions (zero-PII accountability metadata only)
+  useEffect(() => {
+    if (!firebaseUser || isLocalOnlyMode) {
+      setSquadMemberships([]);
+      setActiveSquadId(null);
+      setActiveSquad(null);
+      setSquadMembers([]);
+      setSquadNudges([]);
+      return;
+    }
+
+    const unsub = subscribeUserSquadMemberships(
+      firebaseUser.uid,
+      (list) => {
+        setSquadMemberships(list);
+        setActiveSquadId((prev) => {
+          if (prev && list.some((m) => m.squadId === prev)) {
+            return prev;
+          }
+          return list[0]?.squadId ?? null;
+        });
+      },
+      (err) => {
+        console.warn('Buddy squad membership subscription warning:', err.message);
+      }
+    );
+
+    return () => unsub();
+  }, [firebaseUser, isLocalOnlyMode]);
+
+  useEffect(() => {
+    if (!firebaseUser || isLocalOnlyMode || !activeSquadId) {
+      setActiveSquad(null);
+      setSquadMembers([]);
+      setSquadNudges([]);
+      return;
+    }
+
+    hasLoadedInitialNudgesRef.current = false;
+    seenNudgeIdsRef.current.clear();
+
+    const unsubSquad = subscribeSquadDetails(activeSquadId, setActiveSquad);
+    const unsubMembers = subscribeSquadMembers(activeSquadId, setSquadMembers);
+    const unsubNudges = subscribeSquadNudges(activeSquadId, (list) => {
+      setSquadNudges(list);
+
+      if (!hasLoadedInitialNudgesRef.current) {
+        for (const item of list) {
+          seenNudgeIdsRef.current.add(item.id);
+        }
+        hasLoadedInitialNudgesRef.current = true;
+        return;
+      }
+
+      for (const item of list) {
+        if (!seenNudgeIdsRef.current.has(item.id)) {
+          seenNudgeIdsRef.current.add(item.id);
+          if (!item.read && item.toUid === firebaseUser.uid) {
+            const title = `Lời nhắc từ đồng đội ${item.fromNickname}`;
+            setActiveReminderBanner(`${item.fromNickname} nhắc bạn: "${item.message}"`);
+            sendBrowserWorkoutNotification(title, item.message);
+            if (smartwatchConnection?.autoSyncCalendar) {
+              sendSmartwatchWristReminder({
+                title,
+                body: item.message,
+                tag: `buddy-nudge-${item.id}`,
+                vibrate: true,
+              });
+            }
+          }
+        }
+      }
+    });
+
+    return () => {
+      unsubSquad();
+      unsubMembers();
+      unsubNudges();
+    };
+  }, [firebaseUser, isLocalOnlyMode, activeSquadId, smartwatchConnection?.autoSyncCalendar]);
+
+  const myBuddyProgress = useMemo<MemberProgressSnapshot>(() => {
+    const todayKey = getTodayDateKey();
+    const streak = calculateDisciplineStreak(allDailyGoals);
+    const latestCompletedDaily = allDailyGoals.find((g) => g.completed);
+    const sportKey = latestPlan?.sport ?? savedGoal?.sport ?? 'home_workout';
+    const primarySportLabel = SPORT_LABELS[sportKey]?.label ?? 'Tập tại nhà';
+    const lastCheckInDateKey =
+      dailyGoal?.completed && dailyGoal.dateKey === todayKey
+        ? todayKey
+        : latestCompletedDaily?.dateKey ?? '';
+
+    return {
+      nickname: (savedProfile?.fullName || firebaseUser?.displayName || 'Bạn').trim() || 'Bạn',
+      streakDays: streak.currentStreakDays,
+      weeklyCheckIns: Math.min(7, latestPlan?.completedDays.length ?? 0),
+      lastCheckInDateKey,
+      primarySportLabel,
+    };
+  }, [allDailyGoals, dailyGoal, firebaseUser?.displayName, latestPlan, savedGoal?.sport, savedProfile?.fullName]);
+
+  const buddySummary = useMemo(() => {
+    const todayKey = getTodayDateKey();
+    if (firebaseUser && !isLocalOnlyMode) {
+      const checkedInToday = squadMembers.filter((m) => m.lastCheckInDateKey === todayKey).length;
+      const unreadNudges = squadNudges.filter(
+        (n) => !n.read && n.toUid === firebaseUser.uid
+      ).length;
+      return {
+        squadName: activeSquad?.name ?? squadMemberships[0]?.squadName ?? null,
+        checkedInToday,
+        totalMembers: squadMembers.length,
+        unreadNudges,
+      };
+    }
+
+    const demo = readLocalDemoSquad();
+    if (!demo) {
+      return {
+        squadName: null,
+        checkedInToday: 0,
+        totalMembers: 0,
+        unreadNudges: 0,
+      };
+    }
+    const checkedInToday = demo.members.filter((m) => m.lastCheckInDateKey === todayKey).length;
+    const unreadNudges = demo.nudges.filter((n) => !n.read && n.toUid === 'local-me').length;
+    return {
+      squadName: demo.squad.name,
+      checkedInToday,
+      totalMembers: demo.members.length,
+      unreadNudges,
+    };
+  }, [
+    activeSquad?.name,
+    activeTab,
+    firebaseUser,
+    isLocalOnlyMode,
+    lastSyncedAt,
+    squadMembers,
+    squadMemberships,
+    squadNudges,
+  ]);
+
   const handleSignIn = async () => {
     setIsSigningIn(true);
     setAuthError(null);
@@ -460,7 +653,12 @@ export default function App() {
     setDailyGoal(null);
     setMonthlyDailyGoals([]);
     setAllDailyGoals([]);
-    setActiveTab('profile');
+    setSquadMemberships([]);
+    setActiveSquadId(null);
+    setActiveSquad(null);
+    setSquadMembers([]);
+    setSquadNudges([]);
+    setActiveTab('today');
     try {
       await signOutGoogleDrive();
     } catch {
@@ -788,6 +986,88 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const callStatelessGeminiStrategy = async (params: {
+    profile: ProfileData;
+    goal: GoalData;
+    consentRecord: ConsentRecord;
+    versionNumber: number;
+    parentPlanId: number | null;
+    revisionReason: string;
+  }): Promise<WorkoutPlanData> => {
+    setGenerationStageText('Đang gửi thông số ẩn danh (không kèm họ tên) tới Gemini AI...');
+    const stageTimer = window.setTimeout(() => {
+      setGenerationStageText('Gemini AI đang thiết kế lộ trình & kiểm định an toàn độc lập...');
+    }, 1800);
+
+    try {
+      // Zero-PII payload: explicitly omit fullName before sending to stateless API route
+      const { fullName: _omittedName, ...minimizedProfile } = params.profile;
+      const response = await fetch('/api/ai/strategy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          aiConsent: params.consentRecord.aiHealthDataConsent,
+          guardianConsent: params.consentRecord.guardianConsentConfirmed,
+          medicalClearanceAcknowledged: params.consentRecord.medicalClearanceAcknowledged,
+          profile: minimizedProfile,
+          goal: params.goal,
+          versionNumber: params.versionNumber,
+          parentPlanId: params.parentPlanId,
+          revisionReason: params.revisionReason,
+        }),
+      });
+
+      const payload = (await response.json().catch(() => ({}))) as {
+        plan?: WorkoutPlanData;
+        error?: string;
+      };
+
+      if (!response.ok || !payload.plan) {
+        throw new Error(
+          payload.error ||
+            'Không thể tạo chiến lược từ Gemini AI lúc này. Bạn có thể thử lại sau ít giây.'
+        );
+      }
+      return payload.plan;
+    } finally {
+      window.clearTimeout(stageTimer);
+    }
+  };
+
+  const handleGenerateOfflineFallbackPlan = async (
+    currentProfile: ProfileData,
+    currentGoal: GoalData,
+    versionNumber: number,
+    parentPlanId: number | null,
+    effectiveRevisionReason: string
+  ) => {
+    setIsGeneratingPlan(true);
+    setGenerationStageText('Đang tạo bộ khung chiến lược chuẩn nội bộ...');
+    setFeedback(null);
+    try {
+      const baselinePlan = buildClientBaselinePlan(currentProfile, currentGoal, {
+        versionNumber,
+        parentPlanId,
+        revisionReason: effectiveRevisionReason,
+      });
+      await persistNewPlan(
+        baselinePlan,
+        isDriveConnected
+          ? `Đã tạo bộ khung chiến lược chuẩn nội bộ v${versionNumber} (đã kiểm định an toàn) và lưu vào Google Drive của bạn.`
+          : `Đã tạo bộ khung chiến lược chuẩn nội bộ v${versionNumber} cục bộ trên thiết bị.`
+      );
+    } catch (error) {
+      setFeedback({
+        type: 'error',
+        message:
+          error instanceof Error ? error.message : 'Không thể tạo bộ khung chiến lược nội bộ.',
+      });
+    } finally {
+      setIsGeneratingPlan(false);
+      setGenerationStageText('');
+    }
+  };
+
   const handleGeneratePlan = async () => {
     if (!consent.aiHealthDataConsent) {
       setFeedback({
@@ -800,8 +1080,18 @@ export default function App() {
     }
     setIsGeneratingPlan(true);
     setFeedback(null);
+
+    let currentProfile = savedProfile;
+    let currentGoal = savedGoal;
+    const nextVersionNumber = planHistory.length + 1;
+    const parentPlanId = latestPlan?.id ?? null;
+    const effectiveRevisionReason =
+      revisionReason.trim() ||
+      (nextVersionNumber === 1
+        ? 'Khởi tạo chiến lược kỷ luật đầu tiên bằng Gemini AI'
+        : `Cập nhật chiến lược phiên bản v${nextVersionNumber}`);
+
     try {
-      let currentProfile = savedProfile;
       if (hasUnsavedProfile && profileForm.fullName.trim()) {
         currentProfile = await saveProfileInternal();
         if (!currentProfile) return;
@@ -843,22 +1133,16 @@ export default function App() {
         return;
       }
 
-      let currentGoal = savedGoal;
       if (hasUnsavedGoal || !currentGoal) {
         currentGoal = await saveGoalInternal();
         if (!currentGoal) return;
       }
 
-      const nextVersionNumber = planHistory.length + 1;
-      const parentPlanId = latestPlan?.id ?? null;
-      const effectiveRevisionReason =
-        revisionReason.trim() ||
-        (nextVersionNumber === 1
-          ? 'Khởi tạo chiến lược kỷ luật đầu tiên'
-          : `Cập nhật chiến lược phiên bản v${nextVersionNumber}`);
-
-      // Build strategy 100% client-side (zero user data sent to any app server database)
-      const generatedPlan = buildClientBaselinePlan(currentProfile, currentGoal, {
+      // 1-tap stateless server-side Gemini AI generation (0 bytes persisted on server)
+      const generatedPlan = await callStatelessGeminiStrategy({
+        profile: currentProfile,
+        goal: currentGoal,
+        consentRecord: consent,
         versionNumber: nextVersionNumber,
         parentPlanId,
         revisionReason: effectiveRevisionReason,
@@ -867,17 +1151,137 @@ export default function App() {
       await persistNewPlan(
         generatedPlan,
         isDriveConnected
-          ? `Đã tạo chiến lược v${nextVersionNumber} và lưu trực tiếp vào thư mục Kế hoạch trên Google Drive của bạn.`
-          : `Đã tạo chiến lược v${nextVersionNumber} cục bộ trên thiết bị.`
+          ? `Gemini AI đã tạo chiến lược v${nextVersionNumber} (đã kiểm định an toàn độc lập) và lưu thẳng vào Google Drive của bạn.`
+          : `Gemini AI đã tạo chiến lược v${nextVersionNumber} (đã kiểm định an toàn độc lập) và lưu cục bộ trên thiết bị.`
       );
+    } catch (error) {
+      const capturedProfile = currentProfile;
+      const capturedGoal = currentGoal;
+      setFeedback({
+        type: 'error',
+        message:
+          error instanceof Error ? error.message : 'Không thể tạo chiến lược tập luyện từ Gemini AI.',
+        actionLabel:
+          capturedProfile && capturedGoal ? 'Dùng bộ khung chuẩn nội bộ' : undefined,
+        onActionClick:
+          capturedProfile && capturedGoal
+            ? () => {
+                void handleGenerateOfflineFallbackPlan(
+                  capturedProfile,
+                  capturedGoal,
+                  nextVersionNumber,
+                  parentPlanId,
+                  effectiveRevisionReason
+                );
+              }
+            : undefined,
+      });
+    } finally {
+      setIsGeneratingPlan(false);
+      setGenerationStageText('');
+    }
+  };
+
+  const handleQuickOnboardingComplete = async (payload: {
+    profile: ProfileData;
+    goal: GoalData;
+    consent: ConsentRecord;
+  }) => {
+    setIsGeneratingPlan(true);
+    setGenerationStageText('Đang lưu hồ sơ vào kho riêng của bạn...');
+    setFeedback(null);
+
+    const nextProfile: ProfileData = {
+      ...payload.profile,
+      updatedAt: new Date().toISOString(),
+    };
+    const nextGoal: GoalData = {
+      ...payload.goal,
+      updatedAt: new Date().toISOString(),
+    };
+    const nextConsent: ConsentRecord = {
+      ...payload.consent,
+      policyVersion: CONSENT_POLICY_VERSION,
+      updatedAt: new Date().toISOString(),
+    };
+
+    try {
+      await persistVault(
+        buildCurrentVaultSnapshot({
+          profile: nextProfile,
+          goal: nextGoal,
+          consent: nextConsent,
+        })
+      );
+      setSavedProfile(nextProfile);
+      setProfileForm(nextProfile);
+      setSavedGoal(nextGoal);
+      setGoalForm(nextGoal);
+      setConsent(nextConsent);
+
+      const generatedPlan = await callStatelessGeminiStrategy({
+        profile: nextProfile,
+        goal: nextGoal,
+        consentRecord: nextConsent,
+        versionNumber: planHistory.length + 1,
+        parentPlanId: latestPlan?.id ?? null,
+        revisionReason: 'Khởi tạo chiến lược kỷ luật 1 chạm từ Thiết lập nhanh 30 giây',
+      });
+
+      const nextPlans = [generatedPlan, ...planHistory.filter((p) => p.id !== generatedPlan.id)];
+      await persistVault(
+        buildCurrentVaultSnapshot({
+          profile: nextProfile,
+          goal: nextGoal,
+          consent: nextConsent,
+          plans: nextPlans,
+        })
+      );
+
+      let markdownLink: string | undefined = driveFolders?.plansFolderUrl;
+      if (driveAccessToken && driveFolders) {
+        const mdSaved = await savePlanMarkdownToDrive(
+          driveAccessToken,
+          driveFolders.plansFolderId,
+          generatedPlan
+        );
+        markdownLink = driveFolders.plansFolderUrl || mdSaved.webViewLink;
+      }
+
+      setLatestPlan(generatedPlan);
+      setPlanHistory(nextPlans);
+      setRevisionReason('');
+      setActiveTab('today');
+      setFeedback({
+        type: 'success',
+        message: isDriveConnected
+          ? 'Gemini AI đã thiết kế xong lộ trình đầu tiên và lưu thẳng vào Google Drive riêng của bạn. Bắt đầu buổi tập ngay thôi!'
+          : 'Gemini AI đã thiết kế xong lộ trình đầu tiên và lưu cục bộ trên thiết bị của bạn. Bắt đầu buổi tập ngay thôi!',
+        actionHref: markdownLink,
+        actionLabel: driveFolders ? 'Mở thư mục Kế hoạch trên Drive' : undefined,
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (error) {
       setFeedback({
         type: 'error',
         message:
-          error instanceof Error ? error.message : 'Không thể tạo chiến lược tập luyện.',
+          error instanceof Error
+            ? `${error.message} (Hồ sơ và mục tiêu của bạn đã được lưu an toàn.)`
+            : 'Không thể kết nối Gemini AI lúc này. Hồ sơ và mục tiêu của bạn đã được lưu an toàn.',
+        actionLabel: 'Dùng bộ khung chuẩn nội bộ',
+        onActionClick: () => {
+          void handleGenerateOfflineFallbackPlan(
+            nextProfile,
+            nextGoal,
+            planHistory.length + 1,
+            latestPlan?.id ?? null,
+            'Khởi tạo chiến lược chuẩn nội bộ từ Thiết lập nhanh 30 giây'
+          );
+        },
       });
     } finally {
       setIsGeneratingPlan(false);
+      setGenerationStageText('');
     }
   };
 
@@ -922,6 +1326,21 @@ export default function App() {
         setLatestPlan(updated);
       }
       setPlanHistory(nextPlans);
+
+      if (firebaseUser && !isLocalOnlyMode && squadMemberships.length > 0) {
+        const isCheckingIn = !exists;
+        void syncMySquadProgress(
+          firebaseUser,
+          squadMemberships.map((m) => m.squadId),
+          {
+            ...myBuddyProgress,
+            weeklyCheckIns: Math.min(7, updated.completedDays.length),
+            lastCheckInDateKey: isCheckingIn
+              ? getTodayDateKey()
+              : myBuddyProgress.lastCheckInDateKey,
+          }
+        );
+      }
     } catch (error) {
       setFeedback({
         type: 'error',
@@ -1013,6 +1432,22 @@ export default function App() {
           ? 'Tuyệt vời! Bạn đã hoàn thành mục tiêu nhỏ hôm nay.'
           : 'Đã chuyển mục tiêu hôm nay về trạng thái đang thực hiện.',
       });
+
+      if (firebaseUser && !isLocalOnlyMode && squadMemberships.length > 0) {
+        const updatedStreak = calculateDisciplineStreak(nextAll);
+        const latestCompleted = nextAll.find((g) => g.completed);
+        void syncMySquadProgress(
+          firebaseUser,
+          squadMemberships.map((m) => m.squadId),
+          {
+            ...myBuddyProgress,
+            streakDays: updatedStreak.currentStreakDays,
+            lastCheckInDateKey: updated.completed
+              ? updated.dateKey
+              : latestCompleted?.dateKey ?? '',
+          }
+        );
+      }
     } catch (error) {
       setFeedback({
         type: 'error',
@@ -1150,6 +1585,22 @@ export default function App() {
               </button>
               <button
                 type="button"
+                onClick={() => setActiveTab('buddies')}
+                className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                  activeTab === 'buddies'
+                    ? 'border-teal-700 dark:border-teal-400 text-teal-800 dark:text-teal-300 font-semibold'
+                    : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                }`}
+              >
+                <span>Bạn bè</span>
+                {buddySummary.unreadNudges > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-md bg-amber-600 text-white text-[10px] font-bold">
+                    {buddySummary.unreadNudges}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
                 onClick={() => setActiveTab('goal')}
                 className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
                   activeTab === 'goal'
@@ -1157,7 +1608,7 @@ export default function App() {
                     : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
-                Mục tiêu & Gemini
+                Mục tiêu & AI
               </button>
               <button
                 type="button"
@@ -1213,7 +1664,7 @@ export default function App() {
           >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <span>{feedback.message}</span>
-              {feedback.actionHref && feedback.actionLabel && (
+              {feedback.actionHref && feedback.actionLabel ? (
                 <a
                   href={feedback.actionHref}
                   target="_blank"
@@ -1224,7 +1675,15 @@ export default function App() {
                   <span>{feedback.actionLabel}</span>
                   <ExternalLink className="w-3 h-3" />
                 </a>
-              )}
+              ) : feedback.onActionClick && feedback.actionLabel ? (
+                <button
+                  type="button"
+                  onClick={feedback.onActionClick}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-950 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer hover:opacity-90 transition-opacity"
+                >
+                  <span>{feedback.actionLabel}</span>
+                </button>
+              ) : null}
             </div>
           </AlertBanner>
         )}
@@ -1240,8 +1699,12 @@ export default function App() {
                 planHistory={planHistory}
                 profile={savedProfile}
                 goal={savedGoal}
+                initialProfileForm={profileForm}
+                initialGoalForm={goalForm}
+                consent={consent}
                 aiConsent={isConsentCompleteForProfile}
                 isGenerating={isGeneratingPlan}
+                generationStageText={generationStageText}
                 togglingDayIndex={togglingDayIndex}
                 dailyGoal={dailyGoal}
                 monthlyDailyGoals={monthlyDailyGoals}
@@ -1251,10 +1714,13 @@ export default function App() {
                 onSaveDailyGoal={handleSaveDailyGoal}
                 onToggleDailyGoal={handleToggleDailyGoal}
                 onGeneratePlan={handleGeneratePlan}
+                onCompleteQuickOnboarding={handleQuickOnboardingComplete}
                 onToggleDayComplete={handleToggleDayComplete}
                 onGoToPlan={() => setActiveTab('plan')}
                 onGoToGoal={() => setActiveTab('goal')}
                 onGoToProfile={() => setActiveTab('profile')}
+                onGoToBuddies={() => setActiveTab('buddies')}
+                buddySummary={buddySummary}
                 isFocusMode={isFocusModeActive}
                 onToggleFocusMode={() => setIsTodayFocusMode((prev) => !prev)}
                 driveFolders={driveFolders}
@@ -1267,6 +1733,36 @@ export default function App() {
                 onSaveSmartwatchConnection={handleSaveSmartwatchConnection}
                 notificationPermission={notificationPermission}
                 onRequestNotificationPermission={handleRequestNotificationPermission}
+              />
+            )}
+
+            {activeTab === 'buddies' && (
+              <BuddySquadTab
+                firebaseUser={firebaseUser}
+                isLocalOnlyMode={isLocalOnlyMode}
+                memberProgress={myBuddyProgress}
+                memberships={squadMemberships}
+                activeSquadId={activeSquadId}
+                activeSquad={activeSquad}
+                members={squadMembers}
+                nudges={squadNudges}
+                pendingJoinCode={pendingJoinCode}
+                onSelectSquad={setActiveSquadId}
+                onClearPendingJoinCode={() => {
+                  setPendingJoinCode(null);
+                  if (typeof window !== 'undefined' && window.location.search.includes('join=')) {
+                    const url = new URL(window.location.href);
+                    url.searchParams.delete('join');
+                    window.history.replaceState({}, '', url.toString());
+                  }
+                }}
+                onConnectGoogle={handleSignIn}
+                onStartWorkoutToday={() => {
+                  setActiveTab('today');
+                  if (latestPlan) {
+                    setIsTodayFocusMode(true);
+                  }
+                }}
               />
             )}
 
@@ -1339,16 +1835,46 @@ export default function App() {
                   lastSavedAt={savedGoal?.updatedAt}
                 />
 
-                <PersonalGeminiBridge
-                  profile={savedProfile}
-                  goal={goalForm}
-                  revisionReason={revisionReason}
-                  nextVersionNumber={planHistory.length + 1}
-                  parentPlanId={latestPlan?.id ?? null}
-                  plansFolderUrl={driveFolders?.plansFolderUrl}
-                  onImportPlan={handleImportPersonalGeminiPlan}
-                  onGoToProfile={() => setActiveTab('profile')}
-                />
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#121A23] overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setShowManualGeminiBridge((prev) => !prev)}
+                    aria-expanded={showManualGeminiBridge}
+                    className="w-full min-h-[52px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-50 dark:hover:bg-[#16202B] transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Sparkles className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                          Tùy chọn nâng cao: Dùng prompt thủ công với gemini.google.com cá nhân
+                        </p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Mặc định nút "Tạo chiến lược AI" ở trên đã chạy tự động 1 chạm. Chỉ mở mục này nếu bạn muốn tự sao chép prompt sang tài khoản Gemini riêng.
+                        </p>
+                      </div>
+                    </div>
+                    <ChevronDown
+                      className={`w-4 h-4 text-slate-500 shrink-0 transition-transform duration-200 ${
+                        showManualGeminiBridge ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {showManualGeminiBridge && (
+                    <div className="p-4 sm:p-5 border-t border-slate-100 dark:border-slate-800">
+                      <PersonalGeminiBridge
+                        profile={savedProfile}
+                        goal={goalForm}
+                        revisionReason={revisionReason}
+                        nextVersionNumber={planHistory.length + 1}
+                        parentPlanId={latestPlan?.id ?? null}
+                        plansFolderUrl={driveFolders?.plansFolderUrl}
+                        onImportPlan={handleImportPersonalGeminiPlan}
+                        onGoToProfile={() => setActiveTab('profile')}
+                      />
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
@@ -1387,7 +1913,7 @@ export default function App() {
           aria-label="Điều hướng chính"
           className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#0F1720]/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 pb-safe transition-colors duration-200"
         >
-          <div className="max-w-6xl mx-auto grid grid-cols-4 h-16">
+          <div className="max-w-6xl mx-auto grid grid-cols-5 h-16">
             <button
               type="button"
               onClick={() => setActiveTab('today')}
@@ -1420,6 +1946,28 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => setActiveTab('buddies')}
+              className={`relative min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+                activeTab === 'buddies'
+                  ? 'text-teal-700 dark:text-teal-400'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+              }`}
+            >
+              <span className="relative">
+                <Users className="w-5 h-5" strokeWidth={activeTab === 'buddies' ? 2.4 : 1.8} />
+                {buddySummary.unreadNudges > 0 && (
+                  <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-md bg-amber-600 text-white text-[10px] font-bold flex items-center justify-center">
+                    {buddySummary.unreadNudges}
+                  </span>
+                )}
+              </span>
+              <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap">
+                Bạn bè
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActiveTab('goal')}
               className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
                 activeTab === 'goal'
@@ -1444,7 +1992,7 @@ export default function App() {
             >
               <UserRound className="w-5 h-5" strokeWidth={activeTab === 'profile' ? 2.4 : 1.8} />
               <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap">
-                Hồ sơ & Drive
+                Hồ sơ
               </span>
             </button>
           </div>

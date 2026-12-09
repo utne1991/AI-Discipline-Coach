@@ -699,6 +699,310 @@ service cloud.firestore {
           isUpdateDailyGoalAction();
         allow delete: if false;
       }
+
+      match /squadMemberships/{squadId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidSquadCode(squadId);
+        allow list: if isOwner(userId) && existing().uid == request.auth.uid;
+        allow create: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidSquadCode(squadId) &&
+          isValidUserSquadMembership(incoming(), userId, squadId) &&
+          incoming().joinedAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidSquadCode(squadId) &&
+          isValidUserSquadMembership(incoming(), userId, squadId) &&
+          incoming().uid == existing().uid &&
+          incoming().squadId == existing().squadId &&
+          incoming().role == existing().role &&
+          incoming().joinedAt == existing().joinedAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['squadName', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidSquadCode(squadId);
+      }
+    }
+
+    function isValidSquadCode(code) {
+      return code is string &&
+        code.size() == 6 &&
+        code.matches('^[A-Z0-9]{6}$');
+    }
+
+    function isSquadMember(squadId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/squads/$(squadId)) &&
+        exists(/databases/$(database)/documents/squads/$(squadId)/members/$(request.auth.uid));
+    }
+
+    function isValidUserSquadMembership(data, userId, squadId) {
+      return data.keys().hasAll(['uid', 'squadId', 'squadName', 'role', 'joinedAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'squadId', 'squadName', 'role', 'joinedAt', 'updatedAt']) &&
+        data.uid is string &&
+        data.uid == userId &&
+        data.uid == request.auth.uid &&
+        data.squadId is string &&
+        data.squadId == squadId &&
+        isValidSquadCode(data.squadId) &&
+        data.squadName is string &&
+        data.squadName.size() >= 1 &&
+        data.squadName.size() <= 60 &&
+        data.role in ['creator', 'member'] &&
+        data.joinedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBuddySquad(data, squadId) {
+      return data.keys().hasAll([
+          'squadId',
+          'inviteCode',
+          'name',
+          'weeklyGoalLabel',
+          'creatorUid',
+          'memberCount',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'squadId',
+          'inviteCode',
+          'name',
+          'weeklyGoalLabel',
+          'creatorUid',
+          'memberCount',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.squadId is string &&
+        data.squadId == squadId &&
+        data.inviteCode is string &&
+        data.inviteCode == squadId &&
+        isValidSquadCode(data.inviteCode) &&
+        data.name is string &&
+        data.name.size() >= 2 &&
+        data.name.size() <= 60 &&
+        data.weeklyGoalLabel is string &&
+        data.weeklyGoalLabel.size() >= 2 &&
+        data.weeklyGoalLabel.size() <= 100 &&
+        data.creatorUid is string &&
+        isValidId(data.creatorUid) &&
+        data.memberCount is int &&
+        data.memberCount >= 1 &&
+        data.memberCount <= 30 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBuddySquadMember(data, squadId, memberUid) {
+      return data.keys().hasAll([
+          'uid',
+          'squadId',
+          'nickname',
+          'role',
+          'streakDays',
+          'weeklyCheckIns',
+          'lastCheckInDateKey',
+          'primarySportLabel',
+          'joinedAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'squadId',
+          'nickname',
+          'role',
+          'streakDays',
+          'weeklyCheckIns',
+          'lastCheckInDateKey',
+          'primarySportLabel',
+          'joinedAt',
+          'updatedAt'
+        ]) &&
+        data.uid is string &&
+        data.uid == memberUid &&
+        data.uid == request.auth.uid &&
+        data.squadId is string &&
+        data.squadId == squadId &&
+        isValidSquadCode(data.squadId) &&
+        data.nickname is string &&
+        data.nickname.size() >= 1 &&
+        data.nickname.size() <= 40 &&
+        data.role in ['creator', 'member'] &&
+        data.streakDays is int &&
+        data.streakDays >= 0 &&
+        data.streakDays <= 3650 &&
+        data.weeklyCheckIns is int &&
+        data.weeklyCheckIns >= 0 &&
+        data.weeklyCheckIns <= 7 &&
+        data.lastCheckInDateKey is string &&
+        (data.lastCheckInDateKey == '' || isValidDateKey(data.lastCheckInDateKey)) &&
+        data.primarySportLabel is string &&
+        data.primarySportLabel.size() >= 1 &&
+        data.primarySportLabel.size() <= 40 &&
+        data.joinedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBuddySquadNudge(data, squadId) {
+      return data.keys().hasAll([
+          'squadId',
+          'fromUid',
+          'fromNickname',
+          'toUid',
+          'message',
+          'read',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'squadId',
+          'fromUid',
+          'fromNickname',
+          'toUid',
+          'message',
+          'read',
+          'createdAt'
+        ]) &&
+        data.squadId is string &&
+        data.squadId == squadId &&
+        isValidSquadCode(data.squadId) &&
+        data.fromUid is string &&
+        isValidId(data.fromUid) &&
+        data.fromNickname is string &&
+        data.fromNickname.size() >= 1 &&
+        data.fromNickname.size() <= 40 &&
+        data.toUid is string &&
+        isValidId(data.toUid) &&
+        data.message is string &&
+        data.message.size() >= 2 &&
+        data.message.size() <= 160 &&
+        data.read is bool &&
+        data.createdAt is timestamp;
+    }
+
+    match /squads/{squadId} {
+      // Single-doc get by exact 6-char invite code (contains zero PII: room name & count only)
+      allow get: if isSignedIn() && isValidSquadCode(squadId);
+      allow list: if false;
+      allow create: if isSignedIn() &&
+        isValidSquadCode(squadId) &&
+        isValidBuddySquad(incoming(), squadId) &&
+        incoming().creatorUid == request.auth.uid &&
+        incoming().memberCount == 1 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/squads/$(squadId)/members/$(request.auth.uid));
+      allow update: if isSignedIn() &&
+        isValidSquadCode(squadId) &&
+        isValidBuddySquad(incoming(), squadId) &&
+        incoming().squadId == existing().squadId &&
+        incoming().inviteCode == existing().inviteCode &&
+        incoming().creatorUid == existing().creatorUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            existing().creatorUid == request.auth.uid &&
+            incoming().memberCount == existing().memberCount &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'weeklyGoalLabel', 'updatedAt'])
+          ) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt']) &&
+            (
+              (
+                incoming().memberCount == existing().memberCount + 1 &&
+                !exists(/databases/$(database)/documents/squads/$(squadId)/members/$(request.auth.uid)) &&
+                existsAfter(/databases/$(database)/documents/squads/$(squadId)/members/$(request.auth.uid))
+              ) ||
+              (
+                incoming().memberCount == existing().memberCount - 1 &&
+                exists(/databases/$(database)/documents/squads/$(squadId)/members/$(request.auth.uid)) &&
+                !existsAfter(/databases/$(database)/documents/squads/$(squadId)/members/$(request.auth.uid))
+              )
+            )
+          )
+        );
+      allow delete: if false;
+
+      match /members/{memberUid} {
+        allow get: if isSignedIn() &&
+          isValidSquadCode(squadId) &&
+          isValidId(memberUid) &&
+          (request.auth.uid == memberUid || isSquadMember(squadId));
+        allow list: if isSignedIn() &&
+          isValidSquadCode(squadId) &&
+          isSquadMember(squadId) &&
+          existing().squadId == squadId;
+        allow create: if isSignedIn() &&
+          isValidSquadCode(squadId) &&
+          isValidId(memberUid) &&
+          request.auth.uid == memberUid &&
+          existsAfter(/databases/$(database)/documents/squads/$(squadId)) &&
+          isValidBuddySquadMember(incoming(), squadId, memberUid) &&
+          incoming().joinedAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isSignedIn() &&
+          isValidSquadCode(squadId) &&
+          isValidId(memberUid) &&
+          request.auth.uid == memberUid &&
+          isSquadMember(squadId) &&
+          isValidBuddySquadMember(incoming(), squadId, memberUid) &&
+          incoming().uid == existing().uid &&
+          incoming().squadId == existing().squadId &&
+          incoming().role == existing().role &&
+          incoming().joinedAt == existing().joinedAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'nickname',
+            'streakDays',
+            'weeklyCheckIns',
+            'lastCheckInDateKey',
+            'primarySportLabel',
+            'updatedAt'
+          ]);
+        allow delete: if isSignedIn() &&
+          isValidSquadCode(squadId) &&
+          isValidId(memberUid) &&
+          (
+            request.auth.uid == memberUid ||
+            get(/databases/$(database)/documents/squads/$(squadId)).data.creatorUid == request.auth.uid
+          );
+      }
+
+      match /nudges/{nudgeId} {
+        allow get: if isSignedIn() &&
+          isValidSquadCode(squadId) &&
+          isValidId(nudgeId) &&
+          isSquadMember(squadId);
+        allow list: if isSignedIn() &&
+          isValidSquadCode(squadId) &&
+          isSquadMember(squadId) &&
+          existing().squadId == squadId;
+        allow create: if isSignedIn() &&
+          isValidSquadCode(squadId) &&
+          isValidId(nudgeId) &&
+          isSquadMember(squadId) &&
+          isValidBuddySquadNudge(incoming(), squadId) &&
+          incoming().fromUid == request.auth.uid &&
+          incoming().toUid != request.auth.uid &&
+          incoming().read == false &&
+          exists(/databases/$(database)/documents/squads/$(squadId)/members/$(incoming().toUid)) &&
+          incoming().createdAt == request.time;
+        allow update: if isSignedIn() &&
+          isValidSquadCode(squadId) &&
+          isValidId(nudgeId) &&
+          isSquadMember(squadId) &&
+          existing().toUid == request.auth.uid &&
+          isValidBuddySquadNudge(incoming(), squadId) &&
+          incoming().squadId == existing().squadId &&
+          incoming().fromUid == existing().fromUid &&
+          incoming().fromNickname == existing().fromNickname &&
+          incoming().toUid == existing().toUid &&
+          incoming().message == existing().message &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().read == true &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+        allow delete: if false;
+      }
     }
   }
 }

@@ -3,6 +3,7 @@
   "appId": "1:509605506771:web:95cba7bd3f1b3f47da2e26",
   "apiKey": "AIzaSyDru40Qgn1_jyicTL9Red6OZtPOJhG21os",
   "authDomain": "silicon-stock-402208.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-aidisciplinecoac-226c94b8-a351-4975-ae2e-347ed81a6bef",
   "storageBucket": "silicon-stock-402208.firebasestorage.app",
   "messagingSenderId": "509605506771",
   "measurementId": "",
