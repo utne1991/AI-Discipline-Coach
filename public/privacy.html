@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0F766E" />
+    <title>Chính sách quyền riêng tư — AI Discipline Coach</title>
+    <meta
+      name="description"
+      content="Chính sách quyền riêng tư, an toàn dữ liệu và hướng dẫn xóa dữ liệu của ứng dụng AI Discipline Coach trên Web PWA và Android Google Play."
+    />
+    <style>
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        background: #f6f7f8;
+        color: #0f172a;
+        margin: 0;
+        padding: 24px 16px 48px;
+        line-height: 1.65;
+      }
+      main {
+        max-width: 760px;
+        margin: 0 auto;
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 16px;
+        padding: 28px 24px;
+      }
+      h1 {
+        font-size: 1.6rem;
+        margin: 0 0 8px;
+      }
+      h2 {
+        font-size: 1.1rem;
+        margin: 24px 0 8px;
+        color: #0f766e;
+      }
+      p, li {
+        font-size: 0.95rem;
+        color: #334155;
+      }
+      a {
+        color: #0f766e;
+      }
+      .meta {
+        font-size: 0.85rem;
+        color: #64748b;
+        margin-bottom: 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p><a href="/">← Quay lại AI Discipline Coach</a></p>
+      <h1>Chính sách quyền riêng tư — AI Discipline Coach</h1>
+      <p class="meta">Phiên bản: 2026-04-01 · Áp dụng cho Web PWA và ứng dụng Android (Google Play).</p>
+
+      <h2>1. Dữ liệu sức khỏe cá nhân thuộc toàn quyền của người dùng</h2>
+      <p>
+        Hồ sơ thể chất (độ tuổi, chiều cao, cân nặng, ghi chú giới hạn sức khỏe), mục tiêu tập luyện, lịch tập và hình ảnh tiến độ được lưu trực tiếp trên Google Drive cá nhân của bạn (chỉ dùng phạm vi tối thiểu <code>drive.file</code>) hoặc lưu cục bộ trên trình duyệt thiết bị. Nhà phát triển không lưu trữ hồ sơ sức khỏe cá nhân trên cơ sở dữ liệu máy chủ.
+      </p>
+
+      <h2>2. Xử lý AI ẩn danh không lưu trữ (Stateless Gemini AI)</h2>
+      <p>
+        Khi bạn chủ động đồng ý tạo chiến lược tập bằng AI, hệ thống chỉ gửi các thông số thể chất ẩn danh (tuyệt đối không gửi họ tên, email, số điện thoại hay ảnh cá nhân) và không lưu trữ lại trên máy chủ sau khi phản hồi kết quả.
+      </p>
+
+      <h2>3. Dữ liệu tối giản cho Nhóm Bạn Tập (Buddy Squads)</h2>
+      <p>
+        Nếu bạn tham gia nhóm bạn tập bằng mã 6 ký tự, Firebase Firestore chỉ lưu biệt danh hiển thị, mã phòng, chuỗi ngày kỷ luật, số buổi check-in tuần, môn tập chính và lời nhắc tập ngắn. Cân nặng, BMI, ghi chú bệnh lý và ảnh tiến độ không bao giờ được chia sẻ vào nhóm.
+      </p>
+
+      <h2>4. Miễn trừ y khoa &amp; Bảo vệ người chưa thành niên</h2>
+      <p>
+        Ứng dụng cung cấp hướng dẫn rèn luyện kỷ luật và vận động tổng quát, không thay thế tư vấn hoặc chẩn đoán của bác sĩ. Người dùng dưới 18 tuổi cần sự đồng ý và giám sát của phụ huynh hoặc người giám hộ trước khi sử dụng tính năng tạo lịch tập AI.
+      </p>
+
+      <h2>5. Quyền xóa dữ liệu &amp; Thu hồi quyền truy cập</h2>
+      <ul>
+        <li>Xóa toàn bộ trong một bước: tab <strong>Hồ sơ</strong> → <strong>Vùng nguy hiểm</strong> → <strong>Xóa toàn bộ dữ liệu của tôi</strong> (xóa thư mục trên Google Drive, rời mọi nhóm, xóa dữ liệu Firestore và dữ liệu trên thiết bị, rồi đăng xuất).</li>
+        <li>Rời nhóm bạn tập ngay trong tab <strong>Bạn bè</strong> để xóa bản ghi thành viên trên Firestore.</li>
+        <li>Xóa trực tiếp thư mục <em>AI Discipline Coach</em> trên Google Drive cá nhân của bạn.</li>
+        <li>Thu hồi quyền ứng dụng bất kỳ lúc nào tại <a href="https://myaccount.google.com/permissions" rel="noopener noreferrer">myaccount.google.com/permissions</a>.</li>
+      </ul>
+
+      <h2>6. Mã hóa &amp; Không bán dữ liệu</h2>
+      <p>
+        Mọi kết nối đều được mã hóa bằng HTTPS/TLS. AI Discipline Coach không bán, cho thuê hoặc chia sẻ dữ liệu cá nhân cho bên thứ ba phục vụ quảng cáo.
+      </p>
+    </main>
+  </body>
+</html>

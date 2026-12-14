@@ -8,9 +8,17 @@ export type ExerciseAnimationType =
   | 'running'
   | 'mobility';
 
+export type ExerciseGuideCategory = 'home_workout' | 'gym' | 'running' | 'recovery';
+
 export interface ExerciseVisualGuide {
   id: string;
   canonicalTitle: string;
+  category: ExerciseGuideCategory;
+  sports: SportOption[];
+  difficultyLabel: string;
+  defaultSets: string;
+  defaultReps: string;
+  defaultRestSeconds: number;
   imageUrl: string;
   imageAlt: string;
   animationType: ExerciseAnimationType;
@@ -26,10 +34,14 @@ export interface ExerciseVisualGuide {
 
 const GUIDE_IMAGES = {
   squat: '/src/assets/images/guide_squat_form_1796743315854.jpg',
+  lunge: '/src/assets/images/hero_home_discipline_1796129437286.jpg',
   pushup: '/src/assets/images/guide_pushup_form_1796743462335.jpg',
+  chest_press: '/src/assets/images/guide_chest_press_1796916159977.jpg',
   plank: '/src/assets/images/guide_plank_core_1796743314060.jpg',
   row: '/src/assets/images/guide_row_strength_1796743338762.jpg',
   running: '/src/assets/images/guide_running_stride_1796743429326.jpg',
+  mobility: '/src/assets/images/guide_mobility_stretch_1796916160630.jpg',
+  gym_hero: '/src/assets/images/hero_gym_strength_1796129437382.jpg',
 } as const;
 
 const CUSTOM_VIDEO_STORAGE_KEY = 'adc_custom_exercise_videos_v1';
@@ -38,6 +50,12 @@ const GUIDE_CATALOG: Record<string, ExerciseVisualGuide> = {
   squat: {
     id: 'squat',
     canonicalTitle: 'Squat kiểm soát biên độ gối',
+    category: 'home_workout',
+    sports: ['home_workout', 'gym'],
+    difficultyLabel: 'Cơ bản',
+    defaultSets: '3 hiệp',
+    defaultReps: '12 lần',
+    defaultRestSeconds: 60,
     imageUrl: GUIDE_IMAGES.squat,
     imageAlt: 'Minh họa tư thế Squat giữ lưng trung tính và đầu gối thẳng hàng mũi chân',
     animationType: 'squat',
@@ -62,7 +80,13 @@ const GUIDE_CATALOG: Record<string, ExerciseVisualGuide> = {
   lunge: {
     id: 'lunge',
     canonicalTitle: 'Chùng chân kiểm soát (Split Squat / Lunge)',
-    imageUrl: GUIDE_IMAGES.squat,
+    category: 'home_workout',
+    sports: ['home_workout', 'gym', 'running'],
+    difficultyLabel: 'Trung cấp',
+    defaultSets: '3 hiệp',
+    defaultReps: '10 lần/chân',
+    defaultRestSeconds: 60,
+    imageUrl: GUIDE_IMAGES.lunge,
     imageAlt: 'Minh họa tư thế tập thân dưới ổn định hông và khớp gối',
     animationType: 'squat',
     targetMuscles: ['Đùi trước', 'Mông', 'Ổn định cổ chân'],
@@ -86,6 +110,12 @@ const GUIDE_CATALOG: Record<string, ExerciseVisualGuide> = {
   pushup: {
     id: 'pushup',
     canonicalTitle: 'Chống đẩy chuẩn thân người (Push-up)',
+    category: 'home_workout',
+    sports: ['home_workout'],
+    difficultyLabel: 'Cơ bản',
+    defaultSets: '3 hiệp',
+    defaultReps: '10 lần',
+    defaultRestSeconds: 60,
     imageUrl: GUIDE_IMAGES.pushup,
     imageAlt: 'Minh họa tư thế chống đẩy thẳng trục vai hông cổ chân',
     animationType: 'pushup',
@@ -109,9 +139,15 @@ const GUIDE_CATALOG: Record<string, ExerciseVisualGuide> = {
   },
   chest_press: {
     id: 'chest_press',
-    canonicalTitle: 'Đẩy ngực kiểm soát (Chest Press / Dumbbell Press)',
-    imageUrl: GUIDE_IMAGES.pushup,
-    imageAlt: 'Minh họa kỹ thuật đẩy ngực và giữ trục khuỷu tay an toàn',
+    canonicalTitle: 'Đẩy ngực kiểm soát (Dumbbell Chest Press)',
+    category: 'gym',
+    sports: ['gym'],
+    difficultyLabel: 'Trung cấp',
+    defaultSets: '3 hiệp',
+    defaultReps: '10 lần',
+    defaultRestSeconds: 75,
+    imageUrl: GUIDE_IMAGES.chest_press,
+    imageAlt: 'Minh họa kỹ thuật đẩy ngực trên ghế phẳng và giữ trục khuỷu tay 45 độ an toàn',
     animationType: 'pushup',
     targetMuscles: ['Ngực', 'Vai trước', 'Tay sau'],
     tempoCue: 'Hạ 3 giây · Dừng nhẹ · Đẩy lên 1 giây',
@@ -134,6 +170,12 @@ const GUIDE_CATALOG: Record<string, ExerciseVisualGuide> = {
   plank: {
     id: 'plank',
     canonicalTitle: 'Plank & Ổn định cơ lõi (Core Stability)',
+    category: 'home_workout',
+    sports: ['home_workout', 'gym', 'running'],
+    difficultyLabel: 'Mọi trình độ',
+    defaultSets: '3 hiệp',
+    defaultReps: '35 giây',
+    defaultRestSeconds: 45,
     imageUrl: GUIDE_IMAGES.plank,
     imageAlt: 'Minh họa tư thế Plank thẳng trục tai vai hông cổ chân',
     animationType: 'plank',
@@ -158,6 +200,12 @@ const GUIDE_CATALOG: Record<string, ExerciseVisualGuide> = {
   row: {
     id: 'row',
     canonicalTitle: 'Kéo lưng kiểm soát bả vai (Seated / Dumbbell Row)',
+    category: 'gym',
+    sports: ['gym', 'home_workout'],
+    difficultyLabel: 'Cơ bản',
+    defaultSets: '3 hiệp',
+    defaultReps: '12 lần',
+    defaultRestSeconds: 60,
     imageUrl: GUIDE_IMAGES.row,
     imageAlt: 'Minh họa kỹ thuật kéo lưng thẳng cột sống và ép bả vai',
     animationType: 'row',
@@ -182,6 +230,12 @@ const GUIDE_CATALOG: Record<string, ExerciseVisualGuide> = {
   running: {
     id: 'running',
     canonicalTitle: 'Chạy nhịp nền Zone 2 & Kỹ thuật đáp chân êm',
+    category: 'running',
+    sports: ['running'],
+    difficultyLabel: 'Mọi trình độ',
+    defaultSets: '1 phiên',
+    defaultReps: '25 phút nhẹ',
+    defaultRestSeconds: 60,
     imageUrl: GUIDE_IMAGES.running,
     imageAlt: 'Minh họa tư thế chạy bộ thẳng thân người, đánh tay 90 độ và đáp giữa bàn chân',
     animationType: 'running',
@@ -205,11 +259,17 @@ const GUIDE_CATALOG: Record<string, ExerciseVisualGuide> = {
   },
   mobility: {
     id: 'mobility',
-    canonicalTitle: 'Giãn cơ, Cổ chân & Phục hồi chủ động',
-    imageUrl: GUIDE_IMAGES.plank,
-    imageAlt: 'Minh họa tư thế giãn cơ và ổn định khớp chậm rãi có kiểm soát',
+    canonicalTitle: 'Giãn cơ toàn thân & Phục hồi khớp hông',
+    category: 'recovery',
+    sports: ['running', 'home_workout', 'gym'],
+    difficultyLabel: 'Mọi trình độ',
+    defaultSets: '2 vòng',
+    defaultReps: '30 giây/bên',
+    defaultRestSeconds: 20,
+    imageUrl: GUIDE_IMAGES.mobility,
+    imageAlt: 'Minh họa tư thế giãn cơ gân kheo và mở khớp hông chậm rãi có kiểm soát trên thảm',
     animationType: 'mobility',
-    targetMuscles: ['Độ linh hoạt khớp', 'Bắp chân', 'Hông', 'Cột sống'],
+    targetMuscles: ['Độ linh hoạt khớp', 'Gân kheo', 'Hông', 'Cột sống'],
     tempoCue: 'Di chuyển chậm · Giữ mỗi tư thế giãn 20–30 giây',
     breathingCue: 'Hít sâu 4 giây · Thở ra chậm 6 giây để thả lỏng cơ',
     steps: [
@@ -227,7 +287,69 @@ const GUIDE_CATALOG: Record<string, ExerciseVisualGuide> = {
     youtubeVideoId: 'g_tea8ZNk5A',
     youtubeSearchQuery: 'bai tap gian co toan than phuc hoi sau khi tap 10 phut',
   },
+  glute_bridge: {
+    id: 'glute_bridge',
+    canonicalTitle: 'Nâng hông kích hoạt mông (Glute Bridge)',
+    category: 'home_workout',
+    sports: ['home_workout', 'running'],
+    difficultyLabel: 'Cơ bản',
+    defaultSets: '3 hiệp',
+    defaultReps: '15 lần',
+    defaultRestSeconds: 45,
+    imageUrl: GUIDE_IMAGES.gym_hero,
+    imageAlt: 'Minh họa bài tập kích hoạt mông và thân dưới bảo vệ lưng dưới',
+    animationType: 'plank',
+    targetMuscles: ['Mông', 'Gân kheo', 'Ổn định lưng dưới'],
+    tempoCue: 'Nâng 1 giây · Siết đỉnh 2 giây · Hạ chậm 2 giây',
+    breathingCue: 'Thở ra khi đẩy hông lên · Hít vào khi hạ hông nhẹ nhàng',
+    steps: [
+      'Nằm ngửa co gối, hai bàn chân đặt rộng bằng hông cách mông khoảng một gang tay.',
+      'Đạp chắc gót chân nâng hông lên đến khi vai, hông và đầu gối tạo thành đường thẳng, siết nhẹ cơ mông.',
+      'Hạ hông chậm rãi xuống sát thảm rồi lặp lại mà không ưỡn cong quá mức vùng thắt lưng.',
+    ],
+    commonMistakes: [
+      'Đẩy hông quá cao làm ưỡn đau thắt lưng thay vì siết cơ mông.',
+      'Đặt chân quá xa mông khiến chuột rút bắp đùi sau.',
+      'Thả rơi hông quá nhanh sau mỗi lần tập.',
+    ],
+    easierVariation:
+      'Giảm biên độ nâng hông và giữ nghỉ 1 giây trên sàn giữa mỗi lần lặp để giữ lưng dưới luôn êm ái.',
+    youtubeVideoId: 'OUgsJ8-Vi0E',
+    youtubeSearchQuery: 'huong dan tap glute bridge nang hong dung ky thuat',
+  },
 };
+
+export function getAllExerciseGuides(): ExerciseVisualGuide[] {
+  return Object.values(GUIDE_CATALOG);
+}
+
+export function getRecoveryGuideExercises(): Array<{
+  name: string;
+  sets: string;
+  repsOrDuration: string;
+  restSeconds: number;
+  note: string;
+  guide: ExerciseVisualGuide;
+}> {
+  return [
+    {
+      name: GUIDE_CATALOG.mobility.canonicalTitle,
+      sets: GUIDE_CATALOG.mobility.defaultSets,
+      repsOrDuration: GUIDE_CATALOG.mobility.defaultReps,
+      restSeconds: GUIDE_CATALOG.mobility.defaultRestSeconds,
+      note: 'Giãn cơ gân kheo, hông và vai gáy chậm rãi giúp phục hồi cơ nhanh hơn.',
+      guide: GUIDE_CATALOG.mobility,
+    },
+    {
+      name: GUIDE_CATALOG.plank.canonicalTitle,
+      sets: '2 hiệp nhẹ',
+      repsOrDuration: '25 giây',
+      restSeconds: 40,
+      note: 'Kích hoạt nhẹ cơ lõi và nhịp thở bụng sâu trong ngày phục hồi.',
+      guide: GUIDE_CATALOG.plank,
+    },
+  ];
+}
 
 function normalizeVietnameseText(input: string): string {
   return input
@@ -269,12 +391,18 @@ export function resolveExerciseGuide(
   }
 
   if (
+    normalized.includes('glute bridge') ||
+    normalized.includes('nang hong') ||
+    normalized.includes('hip thrust')
+  ) {
+    return GUIDE_CATALOG.glute_bridge;
+  }
+
+  if (
     normalized.includes('squat') ||
     normalized.includes('ngoi xuong') ||
     normalized.includes('dung len') ||
-    normalized.includes('leg press') ||
-    normalized.includes('glute bridge') ||
-    normalized.includes('nang hong')
+    normalized.includes('leg press')
   ) {
     return GUIDE_CATALOG.squat;
   }

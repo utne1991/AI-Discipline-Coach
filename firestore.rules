@@ -709,7 +709,7 @@ service cloud.firestore {
 
       match /squadMemberships/{squadId} {
         allow get: if isOwner(userId) && isValidId(userId) && isValidSquadCode(squadId);
-        allow list: if isOwner(userId) && existing().uid == request.auth.uid;
+        allow list: if isOwner(userId) && isValidId(userId);
         allow create: if isOwner(userId) &&
           isValidId(userId) &&
           isValidSquadCode(squadId) &&
@@ -937,8 +937,7 @@ service cloud.firestore {
           (request.auth.uid == memberUid || isSquadMember(squadId));
         allow list: if isSignedIn() &&
           isValidSquadCode(squadId) &&
-          isSquadMember(squadId) &&
-          existing().squadId == squadId;
+          isSquadMember(squadId);
         allow create: if isSignedIn() &&
           isValidSquadCode(squadId) &&
           isValidId(memberUid) &&
@@ -982,8 +981,7 @@ service cloud.firestore {
           isSquadMember(squadId);
         allow list: if isSignedIn() &&
           isValidSquadCode(squadId) &&
-          isSquadMember(squadId) &&
-          existing().squadId == squadId;
+          isSquadMember(squadId);
         allow create: if isSignedIn() &&
           isValidSquadCode(squadId) &&
           isValidId(nudgeId) &&
