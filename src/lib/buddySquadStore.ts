@@ -5,11 +5,11 @@ import {
   getDoc,
   limit,
   onSnapshot,
-  orderBy,
   query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
   type Timestamp,
   type Unsubscribe,
@@ -548,7 +548,12 @@ export function subscribeUserSquadMemberships(
   onError?: (err: Error) => void
 ): Unsubscribe {
   const path = `users/${uid}/squadMemberships`;
-  const q = query(collection(db, 'users', uid, 'squadMemberships'), limit(10));
+  // Must include where('uid', '==', uid) to satisfy Firestore security rule `existing().uid == request.auth.uid`
+  const q = query(
+    collection(db, 'users', uid, 'squadMemberships'),
+    where('uid', '==', uid),
+    limit(10)
+  );
   return onSnapshot(
     q,
     (snap) => {
@@ -618,7 +623,12 @@ export function subscribeSquadMembers(
 ): Unsubscribe {
   const code = normalizeInviteCode(squadId);
   const path = `squads/${code}/members`;
-  const q = query(collection(db, 'squads', code, 'members'), limit(30));
+  // Must include where('squadId', '==', code) to satisfy Firestore security rule `existing().squadId == squadId`
+  const q = query(
+    collection(db, 'squads', code, 'members'),
+    where('squadId', '==', code),
+    limit(30)
+  );
   return onSnapshot(
     q,
     (snap) => {
@@ -658,27 +668,32 @@ export function subscribeSquadNudges(
 ): Unsubscribe {
   const code = normalizeInviteCode(squadId);
   const path = `squads/${code}/nudges`;
+  // Must include where('squadId', '==', code) to satisfy Firestore security rule `existing().squadId == squadId`.
+  // Sort descending client-side so no composite index is required on (squadId, createdAt).
   const q = query(
     collection(db, 'squads', code, 'nudges'),
-    orderBy('createdAt', 'desc'),
-    limit(20)
+    where('squadId', '==', code),
+    limit(50)
   );
   return onSnapshot(
     q,
     (snap) => {
-      const list: BuddySquadNudgeRecord[] = snap.docs.map((d) => {
-        const raw = d.data() as Record<string, unknown>;
-        return {
-          id: d.id,
-          squadId: String(raw.squadId ?? code),
-          fromUid: String(raw.fromUid ?? ''),
-          fromNickname: String(raw.fromNickname ?? 'Đồng đội'),
-          toUid: String(raw.toUid ?? ''),
-          message: String(raw.message ?? ''),
-          read: Boolean(raw.read),
-          createdAt: toIsoString(raw.createdAt),
-        };
-      });
+      const list: BuddySquadNudgeRecord[] = snap.docs
+        .map((d) => {
+          const raw = d.data() as Record<string, unknown>;
+          return {
+            id: d.id,
+            squadId: String(raw.squadId ?? code),
+            fromUid: String(raw.fromUid ?? ''),
+            fromNickname: String(raw.fromNickname ?? 'Đồng đội'),
+            toUid: String(raw.toUid ?? ''),
+            message: String(raw.message ?? ''),
+            read: Boolean(raw.read),
+            createdAt: toIsoString(raw.createdAt),
+          };
+        })
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, 20);
       onData(list);
     },
     (error) => {

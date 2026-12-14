@@ -32,6 +32,7 @@ interface ExerciseGuideSheetProps {
   onClose: () => void;
   exercise: WorkoutExercise | null;
   sport?: SportOption;
+  initialTab?: GuideTab;
 }
 
 type GuideTab = 'visual' | 'video';
@@ -374,8 +375,9 @@ export function ExerciseGuideSheet({
   onClose,
   exercise,
   sport,
+  initialTab = 'visual',
 }: ExerciseGuideSheetProps) {
-  const [activeTab, setActiveTab] = useState<GuideTab>('visual');
+  const [activeTab, setActiveTab] = useState<GuideTab>(initialTab);
   const [visualMode, setVisualMode] = useState<VisualMode>('photo');
   const [imgFailed, setImgFailed] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
@@ -400,12 +402,12 @@ export function ExerciseGuideSheet({
       setIsSpeaking(false);
       return;
     }
-    setActiveTab('visual');
+    setActiveTab(initialTab);
     setVisualMode('photo');
     setImgFailed(false);
     setCustomUrlError(null);
     setCustomUrlInput('');
-  }, [open, exercise?.name]);
+  }, [open, exercise?.name, initialTab]);
 
   useEffect(() => {
     return () => {

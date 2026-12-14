@@ -9,12 +9,14 @@ import {
   Sun,
 } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext.tsx';
+import { PWAInstallButton } from './PWAInstallButton.tsx';
 import { AlertBanner } from './ui/DesignSystem.tsx';
 
 interface AuthGateProps {
   heroImageUrl: string;
   onSignIn: () => Promise<void>;
   onContinueLocal: () => void;
+  onOpenPrivacyPolicy?: () => void;
   isSigningIn: boolean;
   errorMessage: string | null;
 }
@@ -23,6 +25,7 @@ export function AuthGate({
   heroImageUrl,
   onSignIn,
   onContinueLocal,
+  onOpenPrivacyPolicy,
   isSigningIn,
   errorMessage,
 }: AuthGateProps) {
@@ -37,19 +40,22 @@ export function AuthGate({
             AI Discipline Coach
           </span>
 
-          <button
-            type="button"
-            onClick={cycleTheme}
-            aria-label={isDark ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#121A23] hover:bg-slate-50 dark:hover:bg-[#1A2430] text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-teal-600 dark:focus-visible:outline-teal-400"
-          >
-            {isDark ? (
-              <Sun className="w-4 h-4 text-teal-400" />
-            ) : (
-              <Moon className="w-4 h-4 text-teal-700" />
-            )}
-            <span>{isDark ? 'Giao diện sáng' : 'Giao diện tối'}</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton variant="compact" />
+            <button
+              type="button"
+              onClick={cycleTheme}
+              aria-label={isDark ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
+              className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#121A23] hover:bg-slate-50 dark:hover:bg-[#1A2430] text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-teal-600 dark:focus-visible:outline-teal-400"
+            >
+              {isDark ? (
+                <Sun className="w-4 h-4 text-teal-400" />
+              ) : (
+                <Moon className="w-4 h-4 text-teal-700" />
+              )}
+              <span>{isDark ? 'Giao diện sáng' : 'Giao diện tối'}</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -217,6 +223,22 @@ export function AuthGate({
                 <Laptop className="w-4 h-4 text-teal-700 dark:text-teal-400" />
                 <span>Dùng ngay chế độ Cục bộ trên thiết bị (không lưu máy chủ)</span>
               </button>
+
+              <div className="pt-2 flex items-center justify-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+                <a
+                  href="/privacy"
+                  onClick={(event) => {
+                    if (onOpenPrivacyPolicy) {
+                      event.preventDefault();
+                      onOpenPrivacyPolicy();
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 hover:text-teal-700 dark:hover:text-teal-400 underline underline-offset-2 transition-colors"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Chính sách quyền riêng tư &amp; An toàn dữ liệu</span>
+                </a>
+              </div>
             </div>
           </div>
         </div>

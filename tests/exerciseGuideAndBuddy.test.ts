@@ -4,6 +4,8 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
   buildYouTubeNoCookieEmbedUrl,
+  getAllExerciseGuides,
+  getRecoveryGuideExercises,
   parseYouTubeVideoId,
   resolveExerciseGuide,
 } from '../src/lib/exerciseGuideCatalog.ts';
@@ -86,8 +88,22 @@ test('resolveExerciseGuide matches Vietnamese and English exercise names + sport
   assert.equal(running.id, 'running');
   assert.equal(running.animationType, 'running');
 
+  const gluteBridge = resolveExerciseGuide('Glute Bridge nâng hông', 'home_workout');
+  assert.equal(gluteBridge.id, 'glute_bridge');
+
   const fallbackRunning = resolveExerciseGuide('Bài tập đặc thù chưa có tên', 'running');
   assert.equal(fallbackRunning.id, 'running');
+
+  const allGuides = getAllExerciseGuides();
+  assert.ok(allGuides.length >= 9);
+  for (const item of allGuides) {
+    assert.ok(item.imageUrl.startsWith('/src/assets/images/'));
+    assert.ok(item.targetMuscles.length >= 2);
+    assert.ok(item.defaultRestSeconds >= 15);
+  }
+
+  const recoveryGuides = getRecoveryGuideExercises();
+  assert.equal(recoveryGuides.length, 2);
 });
 
 test('parseYouTubeVideoId parses standard, short, shorts, embed URLs and rejects invalid URLs', () => {

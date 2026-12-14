@@ -97,4 +97,28 @@ test('firebase-blueprint.json stays synchronized with firestore.rules entities a
   assert.ok(blueprint.firestore['/users/{userId}/appData/smartwatch']);
   assert.ok(blueprint.firestore['/users/{userId}/plans/{planId}']);
   assert.ok(blueprint.firestore['/users/{userId}/dailyGoals/{dateKey}']);
+  assert.ok(blueprint.firestore['/users/{userId}/squadMemberships/{squadId}']);
+  assert.ok(blueprint.firestore['/squads/{squadId}']);
+  assert.ok(blueprint.firestore['/squads/{squadId}/members/{memberUid}']);
+  assert.ok(blueprint.firestore['/squads/{squadId}/nudges/{nudgeId}']);
 });
+
+test('Buddy Squad Firestore list queries include where() filters matching security rules', () => {
+  const storeSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/lib/buddySquadStore.ts'),
+    'utf8'
+  );
+  assert.match(
+    storeSource,
+    /collection\(db,\s*'users',\s*uid,\s*'squadMemberships'\),\s*where\('uid',\s*'==',\s*uid\)/
+  );
+  assert.match(
+    storeSource,
+    /collection\(db,\s*'squads',\s*code,\s*'members'\),\s*where\('squadId',\s*'==',\s*code\)/
+  );
+  assert.match(
+    storeSource,
+    /collection\(db,\s*'squads',\s*code,\s*'nudges'\),\s*where\('squadId',\s*'==',\s*code\)/
+  );
+});
+

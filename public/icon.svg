@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="AI Discipline Coach">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#28505F" />
+      <stop offset="55%" stop-color="#0F5F56" />
+      <stop offset="100%" stop-color="#0A463B" />
+    </linearGradient>
+    <linearGradient id="mint" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#B8F7DF" />
+      <stop offset="100%" stop-color="#6FE0BD" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <circle cx="256" cy="256" r="146" fill="none" stroke="#FFFFFF" stroke-width="18" stroke-dasharray="680 180" stroke-linecap="round" transform="rotate(-110 256 256)" />
+  <path d="M258 118 C275 155 288 180 282 216 C295 204 303 190 306 178 C326 206 330 245 310 278 C295 301 273 313 250 315 C220 312 197 290 194 258 C191 225 208 197 224 176 C224 196 232 206 240 212 C236 177 244 147 258 118 Z" fill="url(#mint)" />
+  <path d="M254 226 C264 247 271 266 266 287 C262 298 255 306 248 310 C236 298 231 281 236 264 C240 250 247 238 254 226 Z" fill="#FFFFFF" />
+  <path d="M168 318 L206 276 L248 326 L362 204 L344 188 L402 174 L388 232 L370 216 L248 370 L204 316 L168 318 Z" fill="url(#mint)" stroke="#FFFFFF" stroke-width="12" stroke-linejoin="round" />
+</svg>

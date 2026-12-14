@@ -6,6 +6,7 @@ import {
   Circle,
   Clock,
   Compass,
+  Dumbbell,
   ExternalLink,
   Flame,
   FolderOpen,
@@ -23,6 +24,7 @@ import {
   Timer,
   Users,
   X,
+  Youtube,
 } from 'lucide-react';
 import {
   calculateDisciplineStreak,
@@ -40,6 +42,10 @@ import {
 } from '../lib/focusWorkoutTools.ts';
 import type { DriveWorkspaceFolders } from '../lib/googleDriveStorage.ts';
 import type { SmartwatchConnectionData } from '../lib/smartwatch.ts';
+import {
+  getRecoveryGuideExercises,
+  resolveExerciseGuide,
+} from '../lib/exerciseGuideCatalog.ts';
 import { resolveTodayScheduledDay } from '../services/strategyEngineV2.ts';
 import {
   GOAL_LABELS,
@@ -95,6 +101,7 @@ interface TodayTabProps {
   onGoToPlan: () => void;
   onGoToGoal: () => void;
   onGoToProfile: () => void;
+  onGoToGuides?: () => void;
   onGoToBuddies?: () => void;
   buddySummary?: {
     squadName: string | null;
@@ -203,6 +210,7 @@ export function TodayTab({
   onGoToPlan,
   onGoToGoal,
   onGoToProfile,
+  onGoToGuides,
   onGoToBuddies,
   buddySummary,
   isFocusMode = false,
@@ -223,6 +231,14 @@ export function TodayTab({
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [focusViewMode, setFocusViewMode] = useState<'guided' | 'checklist'>('guided');
   const [guidedExercise, setGuidedExercise] = useState<WorkoutExercise | null>(null);
+  const [guidedInitialTab, setGuidedInitialTab] = useState<'visual' | 'video'>('visual');
+  const [failedThumbKeys, setFailedThumbKeys] = useState<Record<string, boolean>>({});
+  const recoveryGuides = useMemo(() => getRecoveryGuideExercises(), []);
+
+  const openExerciseGuide = (exercise: WorkoutExercise, tab: 'visual' | 'video' = 'visual') => {
+    setGuidedInitialTab(tab);
+    setGuidedExercise(exercise);
+  };
 
   const streak = useMemo(() => calculateDisciplineStreak(monthlyDailyGoals), [monthlyDailyGoals]);
   const overallMetrics = useMemo(
@@ -464,6 +480,16 @@ export function TodayTab({
                         {profile ? 'Thiết lập Mục tiêu & Tạo chiến lược' : '2. Thiết lập Mục tiêu'}
                       </Button>
                     </>
+                  )}
+                  {onGoToGuides && (
+                    <button
+                      type="button"
+                      onClick={onGoToGuides}
+                      className="min-h-[48px] px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-xs border border-white/25 text-white text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
+                    >
+                      <Dumbbell className="w-4 h-4 text-teal-300" />
+                      <span>Xem kho hướng dẫn &amp; Video</span>
+                    </button>
                   )}
                 </div>
               </div>
@@ -862,6 +888,7 @@ export function TodayTab({
           onClose={() => setGuidedExercise(null)}
           exercise={guidedExercise}
           sport={plan.sport}
+          initialTab={guidedInitialTab}
         />
 
         {/* Ergonomic Thumb-Zone Sticky Bottom Action Bar */}
@@ -972,14 +999,25 @@ export function TodayTab({
             {onToggleFocusMode && todayWorkout && (
               <Button variant="primary" size="lg" onClick={onToggleFocusMode}>
                 <PlayCircle className="w-4 h-4" />
-                <span>Bắt đầu buổi tập hôm nay</span>
+                <span>Bắt đầu tập cùng HLV</span>
               </Button>
+            )}
+
+            {onGoToGuides && (
+              <button
+                type="button"
+                onClick={onGoToGuides}
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-xs border border-white/25 text-white text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
+              >
+                <Dumbbell className="w-4 h-4 text-teal-300" />
+                <span>Kho hướng dẫn &amp; Video</span>
+              </button>
             )}
 
             <button
               type="button"
               onClick={onGoToPlan}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-xs border border-white/20 text-white text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 backdrop-blur-xs border border-white/20 text-white text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
             >
               <CalendarDays className="w-4 h-4 text-teal-300" />
               <span>Toàn bộ lộ trình</span>
@@ -1119,14 +1157,92 @@ export function TodayTab({
               )}
 
               {todayWorkout.isRestDay ? (
-                <div className="rounded-xl bg-slate-50 dark:bg-[#1A2430] border border-slate-200/70 dark:border-slate-800 p-4 text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                  Hôm nay là ngày phục hồi chủ động trong chiến lược. Tập trung ngủ đủ giấc, uống đủ nước và giãn cơ nhẹ để cơ thể sẵn sàng cho buổi tập kế tiếp.
+                <div className="space-y-3">
+                  <div className="rounded-xl bg-slate-50 dark:bg-[#1A2430] border border-slate-200/70 dark:border-slate-800 p-4 text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                    Hôm nay là ngày phục hồi chủ động trong chiến lược. Bạn có thể tập 10 phút giãn cơ nhẹ dưới đây hoặc xem trước kỹ thuật cho buổi tập tiếp theo.
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {recoveryGuides.map((item, idx) => {
+                      const thumbKey = `rest-${idx}-${item.guide.id}`;
+                      const exStub: WorkoutExercise = {
+                        name: item.name,
+                        sets: item.sets,
+                        repsOrDuration: item.repsOrDuration,
+                        restSeconds: item.restSeconds,
+                        note: item.note,
+                      };
+                      return (
+                        <div
+                          key={item.name}
+                          className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#16202B] overflow-hidden flex flex-col"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => openExerciseGuide(exStub, 'visual')}
+                            className="relative aspect-[16/9] w-full bg-slate-900 overflow-hidden text-left cursor-pointer group"
+                          >
+                            {!failedThumbKeys[thumbKey] ? (
+                              <img
+                                src={item.guide.imageUrl}
+                                alt={item.guide.imageAlt}
+                                referrerPolicy="no-referrer"
+                                onError={() =>
+                                  setFailedThumbKeys((prev) => ({ ...prev, [thumbKey]: true }))
+                                }
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center bg-teal-950 text-teal-300">
+                                <Dumbbell className="w-6 h-6" />
+                              </div>
+                            )}
+                            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/85 via-slate-950/35 to-transparent p-3 text-white">
+                              <p className="text-xs font-bold leading-snug">{item.name}</p>
+                              <p className="text-[11px] font-mono-num text-teal-200">
+                                {item.sets} · {item.repsOrDuration}
+                              </p>
+                            </div>
+                          </button>
+                          <div className="p-2.5 flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openExerciseGuide(exStub, 'visual')}
+                              className="flex-1 min-h-[40px] px-2.5 py-1.5 rounded-xl border border-teal-200 dark:border-teal-800 bg-teal-50/70 dark:bg-teal-950/40 text-teal-800 dark:text-teal-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <PlayCircle className="w-3.5 h-3.5" />
+                              <span>Hướng dẫn</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openExerciseGuide(exStub, 'video')}
+                              className="min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#121A23] text-slate-800 dark:text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <Youtube className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+                              <span>Video</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {onGoToGuides && (
+                    <button
+                      type="button"
+                      onClick={onGoToGuides}
+                      className="text-xs font-semibold text-teal-700 dark:text-teal-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <span>Mở toàn bộ kho hướng dẫn &amp; video bài tập</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               ) : (
-                <div className="space-y-2.5">
+                <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
                     <span className="font-semibold text-slate-800 dark:text-slate-200">
-                      Nội dung chính ({todayWorkout.exercises.length} bài tập)
+                      Bài tập &amp; Hướng dẫn trực quan ({todayWorkout.exercises.length} động tác)
                     </span>
                     <div className="flex items-center gap-3">
                       {onToggleFocusMode && (
@@ -1136,46 +1252,92 @@ export function TodayTab({
                           className="text-teal-700 dark:text-teal-400 hover:text-teal-800 dark:hover:text-teal-300 font-semibold inline-flex items-center gap-1 cursor-pointer"
                         >
                           <Maximize2 className="w-3.5 h-3.5" />
-                          <span>Bắt đầu tập trung</span>
+                          <span>Vào chế độ HLV dẫn</span>
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={onGoToPlan}
-                        className="text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 font-medium inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <span>Xem chi tiết</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                  <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200/80 dark:border-slate-800 rounded-xl overflow-hidden">
-                    {todayWorkout.exercises.slice(0, 6).map((ex, idx) => (
-                      <div
-                        key={`${ex.name}-${idx}`}
-                        className="px-4 py-3 bg-white dark:bg-[#16202B] flex items-center justify-between gap-2.5 text-xs sm:text-sm"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <p className="font-medium text-slate-900 dark:text-slate-100 truncate">
-                            <span className="font-mono-num text-teal-700 dark:text-teal-400 mr-1.5">
-                              0{idx + 1}.
-                            </span>
-                            {ex.name}
-                          </p>
-                          <p className="font-mono-num text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                            {ex.sets} · {ex.repsOrDuration} · Nghỉ {ex.restSeconds}s
-                          </p>
-                        </div>
+                      {onGoToGuides && (
                         <button
                           type="button"
-                          onClick={() => setGuidedExercise(ex)}
-                          className="min-h-[38px] px-3 py-1.5 rounded-xl border border-teal-200 dark:border-teal-800 bg-teal-50/70 dark:bg-teal-950/40 text-teal-800 dark:text-teal-300 hover:bg-teal-100/80 dark:hover:bg-teal-950/70 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                          onClick={onGoToGuides}
+                          className="text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 font-medium inline-flex items-center gap-1 cursor-pointer"
                         >
-                          <PlayCircle className="w-3.5 h-3.5" />
-                          <span>Hướng dẫn</span>
+                          <span>Kho hướng dẫn</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
                         </button>
-                      </div>
-                    ))}
+                      )}
+                    </div>
+                  </div>
+                  <div className="space-y-2.5">
+                    {todayWorkout.exercises.slice(0, 6).map((ex, idx) => {
+                      const guide = resolveExerciseGuide(ex.name, plan.sport);
+                      const thumbKey = `ex-${idx}-${guide.id}`;
+                      return (
+                        <div
+                          key={`${ex.name}-${idx}`}
+                          className="p-2.5 sm:p-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#16202B] flex flex-col sm:flex-row sm:items-center gap-3"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => openExerciseGuide(ex, 'visual')}
+                            className="relative w-full sm:w-28 aspect-[16/9] sm:aspect-[4/3] rounded-xl overflow-hidden bg-slate-900 shrink-0 group cursor-pointer"
+                            aria-label={`Xem hình ảnh và kỹ thuật ${ex.name}`}
+                          >
+                            {!failedThumbKeys[thumbKey] ? (
+                              <img
+                                src={guide.imageUrl}
+                                alt={guide.imageAlt}
+                                referrerPolicy="no-referrer"
+                                onError={() =>
+                                  setFailedThumbKeys((prev) => ({ ...prev, [thumbKey]: true }))
+                                }
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center bg-teal-950 text-teal-300">
+                                <Dumbbell className="w-5 h-5" />
+                              </div>
+                            )}
+                            <span className="absolute bottom-1.5 right-1.5 w-7 h-7 rounded-full bg-slate-950/75 text-white flex items-center justify-center">
+                              <Play className="w-3.5 h-3.5 fill-current" />
+                            </span>
+                          </button>
+
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <p className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug">
+                              <span className="font-mono-num text-teal-700 dark:text-teal-400 mr-1.5">
+                                0{idx + 1}.
+                              </span>
+                              {ex.name}
+                            </p>
+                            <p className="font-mono-num text-xs text-slate-600 dark:text-slate-400">
+                              {ex.sets} · {ex.repsOrDuration} · Nghỉ {ex.restSeconds}s
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              Nhóm cơ: {guide.targetMuscles.join(' · ')}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => openExerciseGuide(ex, 'visual')}
+                              className="flex-1 sm:flex-none min-h-[42px] px-3 py-2 rounded-xl border border-teal-200 dark:border-teal-800 bg-teal-50/70 dark:bg-teal-950/40 text-teal-800 dark:text-teal-300 hover:bg-teal-100/80 dark:hover:bg-teal-950/70 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+                            >
+                              <PlayCircle className="w-3.5 h-3.5" />
+                              <span>Ảnh &amp; Kỹ thuật</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openExerciseGuide(ex, 'video')}
+                              className="min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#121A23] hover:bg-slate-100 dark:hover:bg-[#1D2A38] text-slate-800 dark:text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+                            >
+                              <Youtube className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+                              <span>Video</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -1417,6 +1579,7 @@ export function TodayTab({
         onClose={() => setGuidedExercise(null)}
         exercise={guidedExercise}
         sport={plan.sport}
+        initialTab={guidedInitialTab}
       />
     </div>
   );

@@ -5,6 +5,7 @@ import {
   CalendarDays,
   ChevronDown,
   Compass,
+  Dumbbell,
   ExternalLink,
   FolderOpen,
   HardDrive,
@@ -12,6 +13,7 @@ import {
   Maximize2,
   Monitor,
   Moon,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Sun,
@@ -89,6 +91,10 @@ import {
 } from './lib/buddySquadStore.ts';
 import { AuthGate } from './components/AuthGate.tsx';
 import { BuddySquadTab } from './components/BuddySquadTab.tsx';
+import { ExerciseLibraryTab } from './components/ExerciseLibraryTab.tsx';
+import { OfflineIndicator } from './components/OfflineIndicator.tsx';
+import { PrivacyPolicyPage } from './components/PrivacyPolicyPage.tsx';
+import { PWAInstallButton } from './components/PWAInstallButton.tsx';
 import { TodayTab } from './components/TodayTab.tsx';
 import { ProfileTab } from './components/ProfileTab.tsx';
 import { GoalTab } from './components/GoalTab.tsx';
@@ -106,7 +112,7 @@ import {
   type WorkoutPlanData,
 } from './shared/types.ts';
 
-type AppTab = 'today' | 'plan' | 'buddies' | 'goal' | 'profile';
+type AppTab = 'today' | 'guides' | 'plan' | 'buddies' | 'goal' | 'profile';
 
 const HERO_IMAGE_PATH = '/src/assets/images/hero_running_dawn_1796129436442.jpg';
 const LOCAL_VAULT_STORAGE_KEY = 'adc_zero_server_local_vault_v1';
@@ -191,7 +197,24 @@ export default function App() {
   const [lastSyncedAt, setLastSyncedAt] = useState<string | undefined>(undefined);
 
   const { mode: themeMode, setMode: setThemeMode, isDark } = useTheme();
-  const [activeTab, setActiveTab] = useState<AppTab>('today');
+  const [isPrivacyRoute, setIsPrivacyRoute] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.location.pathname === '/privacy';
+  });
+  const [activeTab, setActiveTab] = useState<AppTab>(() => {
+    if (typeof window === 'undefined') return 'today';
+    const tabParam = new URLSearchParams(window.location.search).get('tab');
+    if (
+      tabParam === 'guides' ||
+      tabParam === 'buddies' ||
+      tabParam === 'plan' ||
+      tabParam === 'goal' ||
+      tabParam === 'profile'
+    ) {
+      return tabParam;
+    }
+    return 'today';
+  });
   const [isTodayFocusMode, setIsTodayFocusMode] = useState(false);
   const [isQuickSheetOpen, setIsQuickSheetOpen] = useState(false);
   const [isBootstrapping, setIsBootstrapping] = useState(false);
@@ -465,7 +488,7 @@ export default function App() {
 
   // Real-time Firestore Buddy Squad subscriptions (zero-PII accountability metadata only)
   useEffect(() => {
-    if (!firebaseUser || isLocalOnlyMode) {
+    if (!firebaseUser || !driveAccessToken || isLocalOnlyMode) {
       setSquadMemberships([]);
       setActiveSquadId(null);
       setActiveSquad(null);
@@ -491,7 +514,7 @@ export default function App() {
     );
 
     return () => unsub();
-  }, [firebaseUser, isLocalOnlyMode]);
+  }, [firebaseUser, driveAccessToken, isLocalOnlyMode]);
 
   useEffect(() => {
     if (!firebaseUser || isLocalOnlyMode || !activeSquadId) {
@@ -1525,6 +1548,41 @@ export default function App() {
     }, 60);
   };
 
+  useEffect(() => {
+    const handlePopState = () => {
+      setIsPrivacyRoute(window.location.pathname === '/privacy');
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const openPrivacyPolicy = () => {
+    if (typeof window !== 'undefined' && window.location.pathname !== '/privacy') {
+      window.history.pushState({}, '', '/privacy');
+    }
+    setIsQuickSheetOpen(false);
+    setIsPrivacyRoute(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const closePrivacyPolicy = () => {
+    if (typeof window !== 'undefined' && window.location.pathname === '/privacy') {
+      window.history.pushState({}, '', '/');
+    }
+    setIsPrivacyRoute(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Public Privacy Policy route — always accessible without login for Google Play & user transparency
+  if (isPrivacyRoute) {
+    return (
+      <>
+        <PrivacyPolicyPage onBack={closePrivacyPolicy} />
+        <OfflineIndicator />
+      </>
+    );
+  }
+
   if (!authReady) {
     return (
       <div className="min-h-screen bg-[#F6F7F8] dark:bg-[#0B1117] text-slate-900 dark:text-slate-100 flex items-center justify-center px-4">
@@ -1537,13 +1595,17 @@ export default function App() {
 
   if (!isSessionEntered) {
     return (
-      <AuthGate
-        heroImageUrl={HERO_IMAGE_PATH}
-        onSignIn={handleSignIn}
-        onContinueLocal={handleContinueLocal}
-        isSigningIn={isSigningIn}
-        errorMessage={authError}
-      />
+      <>
+        <AuthGate
+          heroImageUrl={HERO_IMAGE_PATH}
+          onSignIn={handleSignIn}
+          onContinueLocal={handleContinueLocal}
+          onOpenPrivacyPolicy={openPrivacyPolicy}
+          isSigningIn={isSigningIn}
+          errorMessage={authError}
+        />
+        <OfflineIndicator />
+      </>
     );
   }
 
@@ -1574,6 +1636,17 @@ export default function App() {
               </button>
               <button
                 type="button"
+                onClick={() => setActiveTab('guides')}
+                className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                  activeTab === 'guides'
+                    ? 'border-teal-700 dark:border-teal-400 text-teal-800 dark:text-teal-300 font-semibold'
+                    : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                }`}
+              >
+                Hướng dẫn tập
+              </button>
+              <button
+                type="button"
                 onClick={() => setActiveTab('plan')}
                 className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
                   activeTab === 'plan'
@@ -1581,7 +1654,7 @@ export default function App() {
                     : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
-                Lịch & Chiến lược
+                Lịch tập
               </button>
               <button
                 type="button"
@@ -1601,41 +1674,33 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => setActiveTab('goal')}
-                className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                  activeTab === 'goal'
-                    ? 'border-teal-700 dark:border-teal-400 text-teal-800 dark:text-teal-300 font-semibold'
-                    : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                }`}
-              >
-                Mục tiêu & AI
-              </button>
-              <button
-                type="button"
                 onClick={() => setActiveTab('profile')}
                 className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                  activeTab === 'profile'
+                  activeTab === 'profile' || activeTab === 'goal'
                     ? 'border-teal-700 dark:border-teal-400 text-teal-800 dark:text-teal-300 font-semibold'
                     : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
-                Hồ sơ & Drive
+                Hồ sơ &amp; AI
               </button>
             </nav>
 
-            <button
-              type="button"
-              onClick={() => setIsQuickSheetOpen(true)}
-              aria-label="Mở bảng cài đặt hiển thị, Google Drive và tài khoản"
-              className="min-h-[44px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#121A23] hover:bg-slate-50 dark:hover:bg-[#1A2430] text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-teal-600 dark:focus-visible:outline-teal-400"
-            >
-              {isDark ? (
-                <Moon className="w-3.5 h-3.5 text-teal-400" />
-              ) : (
-                <SlidersHorizontal className="w-3.5 h-3.5 text-teal-700" />
-              )}
-              <span>Tùy chọn</span>
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <PWAInstallButton variant="compact" />
+              <button
+                type="button"
+                onClick={() => setIsQuickSheetOpen(true)}
+                aria-label="Mở bảng cài đặt hiển thị, Google Drive và tài khoản"
+                className="min-h-[44px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#121A23] hover:bg-slate-50 dark:hover:bg-[#1A2430] text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-teal-600 dark:focus-visible:outline-teal-400"
+              >
+                {isDark ? (
+                  <Moon className="w-3.5 h-3.5 text-teal-400" />
+                ) : (
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-teal-700" />
+                )}
+                <span>Tùy chọn</span>
+              </button>
+            </div>
           </div>
         </header>
       )}
@@ -1719,6 +1784,7 @@ export default function App() {
                 onGoToPlan={() => setActiveTab('plan')}
                 onGoToGoal={() => setActiveTab('goal')}
                 onGoToProfile={() => setActiveTab('profile')}
+                onGoToGuides={() => setActiveTab('guides')}
                 onGoToBuddies={() => setActiveTab('buddies')}
                 buddySummary={buddySummary}
                 isFocusMode={isFocusModeActive}
@@ -1733,6 +1799,20 @@ export default function App() {
                 onSaveSmartwatchConnection={handleSaveSmartwatchConnection}
                 notificationPermission={notificationPermission}
                 onRequestNotificationPermission={handleRequestNotificationPermission}
+              />
+            )}
+
+            {activeTab === 'guides' && (
+              <ExerciseLibraryTab
+                plan={latestPlan}
+                streakDays={myBuddyProgress.streakDays}
+                onStartTodayWorkout={() => {
+                  setActiveTab('today');
+                  if (latestPlan) {
+                    setIsTodayFocusMode(true);
+                  }
+                }}
+                onGoToGoal={() => setActiveTab('goal')}
               />
             )}
 
@@ -1764,6 +1844,28 @@ export default function App() {
                   }
                 }}
               />
+            )}
+
+            {(activeTab === 'profile' || activeTab === 'goal') && (
+              <div className="flex justify-start">
+                <SegmentedControl<'profile' | 'goal'>
+                  ariaLabel="Chuyển giữa Hồ sơ thể chất và Mục tiêu AI"
+                  value={activeTab === 'goal' ? 'goal' : 'profile'}
+                  onChange={(next) => setActiveTab(next)}
+                  options={[
+                    {
+                      value: 'profile',
+                      label: 'Hồ sơ & Drive',
+                      icon: <UserRound className="w-3.5 h-3.5" />,
+                    },
+                    {
+                      value: 'goal',
+                      label: 'Mục tiêu & AI',
+                      icon: <Target className="w-3.5 h-3.5" />,
+                    },
+                  ]}
+                />
+              </div>
             )}
 
             {activeTab === 'profile' && (
@@ -1931,6 +2033,21 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => setActiveTab('guides')}
+              className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+                activeTab === 'guides'
+                  ? 'text-teal-700 dark:text-teal-400'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+              }`}
+            >
+              <Dumbbell className="w-5 h-5" strokeWidth={activeTab === 'guides' ? 2.4 : 1.8} />
+              <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap">
+                Hướng dẫn
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActiveTab('plan')}
               className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
                 activeTab === 'plan'
@@ -1940,7 +2057,7 @@ export default function App() {
             >
               <CalendarDays className="w-5 h-5" strokeWidth={activeTab === 'plan' ? 2.4 : 1.8} />
               <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap">
-                Chiến lược
+                Lịch tập
               </span>
             </button>
 
@@ -1968,29 +2085,17 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => setActiveTab('goal')}
-              className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-                activeTab === 'goal'
-                  ? 'text-teal-700 dark:text-teal-400'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-              }`}
-            >
-              <Target className="w-5 h-5" strokeWidth={activeTab === 'goal' ? 2.4 : 1.8} />
-              <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap">
-                Mục tiêu
-              </span>
-            </button>
-
-            <button
-              type="button"
               onClick={() => setActiveTab('profile')}
               className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-                activeTab === 'profile'
+                activeTab === 'profile' || activeTab === 'goal'
                   ? 'text-teal-700 dark:text-teal-400'
                   : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
               }`}
             >
-              <UserRound className="w-5 h-5" strokeWidth={activeTab === 'profile' ? 2.4 : 1.8} />
+              <UserRound
+                className="w-5 h-5"
+                strokeWidth={activeTab === 'profile' || activeTab === 'goal' ? 2.4 : 1.8}
+              />
               <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap">
                 Hồ sơ
               </span>
@@ -2124,7 +2229,29 @@ export default function App() {
             </Button>
           </div>
         )}
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+          <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+            Ứng dụng &amp; Quyền riêng tư (PWA / Google Play)
+          </p>
+          <PWAInstallButton variant="full" />
+          <a
+            href="/privacy"
+            onClick={(event) => {
+              event.preventDefault();
+              openPrivacyPolicy();
+            }}
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#16202B] text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center justify-between gap-2 hover:bg-slate-100 dark:hover:bg-[#1D2A38] transition-colors"
+          >
+            <span className="inline-flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+              <span>Chính sách quyền riêng tư &amp; Xóa dữ liệu</span>
+            </span>
+            <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
+          </a>
+        </div>
       </BottomSheet>
+
+      <OfflineIndicator />
     </div>
   );
 }
