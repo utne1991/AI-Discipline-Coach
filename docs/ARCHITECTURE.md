@@ -5,14 +5,18 @@
 ```text
 [React 19 + Vite + Tailwind v4 SPA]
    ├── Navigation: Hôm nay (Central) | Chiến lược | Mục tiêu | Hồ sơ
-   ├── Client Data Repository (DEV/MVP Primary: Firestore)
-   │      └── FirestoreClientRepository -> src/lib/firestoreAppStore.ts
-   │             └── Protected by hardened firestore.rules (email_verified + uid isolation)
+   ├── User Data Vault (no server database)
+   │      ├── Google Drive of the user (drive.file scope) -> src/lib/googleDriveStorage.ts
+   │      │      └── Folder "AI Discipline Coach": coach-state.json, plan Markdown, progress images
+   │      └── Device-only mode -> localStorage (adc_zero_server_local_vault_v1)
+   ├── Firestore (Buddy Squads + reminder settings only)
+   │      └── Protected by hardened firestore.rules (email_verified + uid isolation)
+   ├── Delete-all-data flow -> src/lib/accountDataDeletion.ts
    │
    └── HTTPS + Firebase ID Token (Bearer)
           ▼
 [Express.js Server (server.ts -> src/server/createApp.ts)]
-   ├── Auth Middleware (verifyIdToken) & Env Guard (APP_ENV / DATA_PROVIDER / AI_PROVIDER)
+   ├── Single route POST /api/ai/strategy: requireAuthenticated (verifyIdToken) + per-account AI rate limit + Env Guard (APP_ENV / AI_PROVIDER)
    ├── Consent & Input Validation (validateProfilePayload, validateGoalPayload)
    ├── AI Payload Minimizer (src/services/aiPayload.ts — Zero PII)
    ├── Goal & Strategy Engine v2 (src/services/strategyEngineV2.ts)
@@ -24,16 +28,18 @@
    │      └── Independent Safety Rulebook (src/services/strategyValidator.ts)
    │             ├── validateWeekOneStrategy()
    │             └── validateStrategyV2Blueprint()
-   └── Server Repository Interface (src/repositories/types.ts)
-          ├── PostgresRepository (src/repositories/postgresRepository.ts -> Drizzle ORM)
-          └── MemoryRepository (src/repositories/memoryRepository.ts -> Automated tests)
+   └── Stateless: the server stores no user data
 ```
 
 ## 2. Nguyên tắc tách biệt nguồn dữ liệu & AI
 
-- **Một nguồn dữ liệu chính cho mỗi môi trường (`DATA_PROVIDER`)**:
-  - DEV/MVP trên AI Studio: Firestore (Account A DEV) cho toàn bộ trạng thái người dùng (`profile`, `goal`, `consent`, `smartwatch`, `plans`, `dailyGoals`), kết hợp backend Express stateless để sinh và kiểm định chiến lược AI.
-  - Staging/Production với PostgreSQL/Cloud SQL (Account B — hiện ở trạng thái **DEFERRED — OWNER APPROVED**): sử dụng `PostgresRepository` + migration Drizzle (`drizzle/0000_panoramic_sebastian_shaw.sql`).
+- **Lưu trữ dữ liệu người dùng (không có cơ sở dữ liệu phía server)**:
+  - Mặc định: thư mục riêng `AI Discipline Coach` trên **Google Drive của chính người dùng** (quyền `drive.file`, file `coach-state.json`, kế hoạch Markdown, ảnh tiến độ) qua `src/lib/googleDriveStorage.ts`.
+  - Chế độ chỉ trên thiết bị: kho cục bộ trong trình duyệt (`localStorage`, khóa `adc_zero_server_local_vault_v1`).
+  - Firestore chỉ dùng cho **Buddy Squads** (`src/lib/buddySquadStore.ts`) và **cài đặt nhắc nhở** (`src/lib/firestoreReminder.ts`), bảo vệ bằng `firestore.rules`.
+  - Lớp PostgreSQL/Drizzle và Firestore `appData/plans/dailyGoals` cũ đã được gỡ bỏ (không còn được ứng dụng sử dụng). Các đường dẫn Firestore cũ chỉ còn trong `firestore.rules` để chủ tài khoản có thể xóa dữ liệu còn sót.
+- **Xóa toàn bộ dữ liệu**: tab `Hồ sơ` > `Vùng nguy hiểm` cho phép người dùng tự xóa thư mục Drive của ứng dụng, rời mọi Buddy Squad, xóa dữ liệu Firestore của mình và dữ liệu trên thiết bị (`src/lib/accountDataDeletion.ts`).
+- **API server stateless**: chỉ còn `POST /api/ai/strategy`, bắt buộc Firebase ID token (`Authorization: Bearer`) và giới hạn số lượt gọi AI theo tài khoản.
 - **Tách Business Logic khỏi AI Provider (`AI_PROVIDER`)**:
   - `mock`: Dùng cho phát triển/kiểm thử không phụ thuộc quota Gemini; luôn gắn `aiProvider: 'mock'`, `isSimulated: true` và hiển thị thông báo rõ ràng trên UI.
   - `gemini`: Chạy trên server với `GEMINI_API_KEY`; nếu lỗi kết nối trong `production`, API trả lỗi tường minh (không fallback âm thầm sang `mock`).

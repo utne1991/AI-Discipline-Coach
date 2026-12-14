@@ -46,10 +46,27 @@ test('firestore.rules enforces global default-deny, email-verified ownership, an
     'Both plans and dailyGoals list rules must enforce owner-scoped existing().uid == request.auth.uid'
   );
 
-  // 6. No unrestricted allow true or blanket deletes
+  // 6. No unrestricted allow true; deletes are owner-only (self-service erasure) or denied
   assert.equal(/allow\s+(read|write|get|list|create|update|delete)\s*:\s*if\s+true\b/.test(rules), false);
-  const deleteMatches = rules.match(/allow delete:\s*if\s+false;/g) ?? [];
-  assert.ok(deleteMatches.length >= 6, 'All user-scoped paths must explicitly deny client delete');
+  const deleteRules = rules.match(/allow delete:[^;]*;/g) ?? [];
+  assert.ok(deleteRules.length >= 9, 'Every collection must declare an explicit delete rule');
+  for (const rule of deleteRules) {
+    assert.ok(
+      /if\s+false;/.test(rule) || /isOwner\(userId\)/.test(rule) || /isSignedIn\(\)/.test(rule),
+      `Delete rule must be owner-scoped or denied: ${rule}`
+    );
+  }
+  const ownerErasureMatches =
+    rules.match(/allow delete:\s*if\s+isOwner\(userId\)\s*&&\s*isValidId\(userId\)/g) ?? [];
+  assert.ok(
+    ownerErasureMatches.length >= 7,
+    'User root, appData/*, plans and dailyGoals must let the verified owner erase their own data'
+  );
+  // Shared squad documents and nudges stay non-deletable by clients
+  const usersBlock = rules.slice(rules.indexOf('match /users/{userId}'), rules.indexOf('match /squads/{squadId}'));
+  assert.equal(/allow delete:\s*if\s+false;/.test(usersBlock), false, 'No user-owned path may block self-erasure');
+  const squadsBlock = rules.slice(rules.indexOf('match /squads/{squadId}'));
+  assert.ok((squadsBlock.match(/allow delete:\s*if\s+false;/g) ?? []).length >= 2);
 
   // 7. Server timestamp enforcement on create/update
   assert.ok(rules.includes('incoming().createdAt == request.time'));

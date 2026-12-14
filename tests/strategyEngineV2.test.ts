@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/server/createApp.ts';
-import { createMemoryRepository } from '../src/repositories/memoryRepository.ts';
 import {
   assessGoalFeasibility,
   buildDefaultGoalForSprint2,
@@ -312,13 +311,11 @@ test('resolveTodayScheduledDay maps real calendar dateKey accurately', async () 
   }
 });
 
-test('HTTP POST /api/plans/generate persists multi-sport Strategy v2 and plan versioning metadata (v1 -> v2)', async () => {
+test('HTTP POST /api/ai/strategy returns multi-sport Strategy v2 and plan versioning metadata (v1 -> v2)', async () => {
   const prevProvider = process.env.AI_PROVIDER;
   process.env.AI_PROVIDER = 'mock';
 
-  const repo = createMemoryRepository();
   const app = createApp({
-    repo,
     verifyIdToken: async (token) => {
       if (token === 'token-v2-user') {
         return { uid: 'uid-v2-user', email: 'v2@example.test', name: 'V2 User' };
@@ -355,7 +352,7 @@ test('HTTP POST /api/plans/generate persists multi-sport Strategy v2 and plan ve
       },
     };
 
-    const resV1 = await fetch(`${baseUrl}/api/plans/generate`, {
+    const resV1 = await fetch(`${baseUrl}/api/ai/strategy`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -377,7 +374,7 @@ test('HTTP POST /api/plans/generate persists multi-sport Strategy v2 and plan ve
     assert.deepEqual(bodyV1.plan.sports, ['gym', 'running']);
     assert.equal(bodyV1.plan.strategyV2?.engineVersion, '2.0');
 
-    const resV2 = await fetch(`${baseUrl}/api/plans/generate`, {
+    const resV2 = await fetch(`${baseUrl}/api/ai/strategy`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

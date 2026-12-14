@@ -1,5 +1,7 @@
 # Firestore Security Specification
 
+> Ghi chú (cập nhật): dữ liệu người dùng hiện nằm trên Google Drive của chính người dùng hoặc trên thiết bị. Ứng dụng không còn ghi `appData/*`, `plans` hay `dailyGoals` vào Firestore; các đường dẫn đó chỉ còn trong `firestore.rules` để chủ tài khoản có thể **xóa** dữ liệu cũ. Firestore hiện chỉ phục vụ Buddy Squads và cài đặt nhắc nhở.
+
 ## 1. Data Invariants
 1. All documents under `/users/{userId}` (including `appData/profile`, `appData/goal`, `appData/consent`, `appData/smartwatch`, `plans/{planId}`, and `dailyGoals/{dateKey}`) can only be read, created, or updated by the authenticated, email-verified owner where `request.auth.uid == userId`.
 2. `uid` must strictly equal `request.auth.uid` and `userId`, and remain immutable after creation.
@@ -22,7 +24,7 @@
 8. `allow list` on `/users/{userId}/plans/{planId}` and `/users/{userId}/dailyGoals/{dateKey}` MUST enforce `isOwner(userId) && existing().uid == request.auth.uid` (no client-delegated security, no `get()` calls inside list rules).
 9. For `/users/{userId}/appData/smartwatch`, `deviceName` must be a non-empty string up to 80 chars, `platform` must be one of `['ble_heart_rate', 'apple_watch_ics', 'wear_os_ics', 'garmin_ics']`, `autoSyncCalendar` must be a boolean, `lastConnectedAt` must be a string up to 40 chars, `lastHeartRateBpm` must be an int (`0` or `30..240`), `lastBatteryPercent` must be an int (`-1..100`), and `totalSyncedSessions` must be an int (`0..10000`).
 10. `createdAt` and `updatedAt` must equal `request.time` on create; `createdAt` is immutable on update and `updatedAt` must equal `request.time` on update.
-11. `allow list` on `/users/{userId}` and `appData/*`, and `allow delete` across all user documents are denied.
+11. `allow list` on `/users/{userId}` and `appData/*` is denied. `allow delete` is granted only to the verified owner (`request.auth.uid == userId`) on `/users/{userId}`, `appData/*`, `plans/*` and `dailyGoals/*`, so users can erase their own data; deleting another user's documents stays denied.
 
 ## 2. Adversarial "Dirty Dozen" Payloads (Expected: PERMISSION_DENIED)
 1. Unauthenticated read/write to `/users/userA`, `/users/userA/appData/goal`, `/users/userA/appData/consent`, `/users/userA/appData/smartwatch`, or `/users/userA/dailyGoals/2026-11-25`.

@@ -30,7 +30,7 @@ import {
 function getAiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    throw new Error(
+    throw new AiServiceError(
       'Chưa cấu hình khóa Gemini API trên máy chủ. Vui lòng kiểm tra mục Settings > Secrets.'
     );
   }
@@ -42,6 +42,17 @@ function getAiClient(): GoogleGenAI {
       },
     },
   });
+}
+
+/**
+ * AI provider failure whose message is curated and safe to show to end users
+ * (never contains raw upstream error text).
+ */
+export class AiServiceError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'AiServiceError';
+  }
 }
 
 export class StrategyValidationError extends Error {
@@ -767,14 +778,17 @@ export async function generateWeekOneStrategy(
     errMsg.includes('PERMISSION_DENIED') ||
     errMsg.includes('403')
   ) {
-    throw new Error(
+    throw new AiServiceError(
       'Khóa Gemini API chưa hợp lệ hoặc thiếu quyền truy cập. Vui lòng kiểm tra trong mục Settings > Secrets.'
     );
   }
   if (errMsg.includes('RESOURCE_EXHAUSTED') || errMsg.includes('429')) {
-    throw new Error(
+    throw new AiServiceError(
       'Hệ thống AI đang quá tải hạn mức tạm thời. Vui lòng thử lại sau ít phút hoặc kiểm tra khóa API trong Settings > Secrets.'
     );
   }
-  throw new Error(`Không thể tạo lịch tập bằng AI lúc này: ${errMsg}`);
+  // Raw upstream text stays in server logs (logged per attempt above), never in the response.
+  throw new AiServiceError(
+    'Không thể tạo lịch tập bằng AI lúc này. Vui lòng thử lại sau ít phút hoặc dùng bộ khung chuẩn nội bộ.'
+  );
 }

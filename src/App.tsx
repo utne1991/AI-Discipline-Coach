@@ -88,6 +88,8 @@ import {
   type UserSquadMembershipRecord,
 } from './lib/buddySquadStore.ts';
 import { AuthGate } from './components/AuthGate.tsx';
+import { deleteAllUserDataInBrowser } from './lib/accountDataDeletionFirebase.ts';
+import type { AccountDataDeletionReport } from './lib/accountDataDeletion.ts';
 import { BuddySquadTab } from './components/BuddySquadTab.tsx';
 import { TodayTab } from './components/TodayTab.tsx';
 import { ProfileTab } from './components/ProfileTab.tsx';
@@ -183,6 +185,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
 
   const [driveFolders, setDriveFolders] = useState<DriveWorkspaceFolders | null>(null);
   const [driveImages, setDriveImages] = useState<DriveProgressImage[]>([]);
@@ -610,6 +613,7 @@ export default function App() {
   const handleSignIn = async () => {
     setIsSigningIn(true);
     setAuthError(null);
+    setAuthNotice(null);
     setFeedback(null);
     try {
       const { user, accessToken } = await signInWithGoogleDrive();
@@ -628,6 +632,7 @@ export default function App() {
 
   const handleContinueLocal = () => {
     setAuthError(null);
+    setAuthNotice(null);
     setIsLocalOnlyMode(true);
     const localState = readLocalVaultState();
     applyVaultStateToUi(localState, null);
@@ -664,6 +669,21 @@ export default function App() {
     } catch {
       // Already cleared local session
     }
+  };
+
+  const handleDeleteAllData = async (): Promise<AccountDataDeletionReport> => {
+    const report = await deleteAllUserDataInBrowser({
+      firebaseUser,
+      driveAccessToken,
+      knownDriveRootFolderId: driveFolders?.rootFolderId ?? null,
+    });
+    if (report.ok) {
+      await handleSignOut();
+      setAuthNotice(
+        'Toàn bộ dữ liệu của bạn trong AI Discipline Coach đã được xóa và bạn đã được đăng xuất. Tài khoản Google của bạn không bị ảnh hưởng.'
+      );
+    }
+    return report;
   };
 
   const handleRefreshDriveVault = async () => {
@@ -1000,11 +1020,23 @@ export default function App() {
     }, 1800);
 
     try {
+      // The Gemini route requires a verified Google account so anonymous callers
+      // cannot spend the AI quota. Local-only mode falls back to the built-in baseline plan.
+      if (!firebaseUser) {
+        throw new Error(
+          'Cần đăng nhập Google để dùng Gemini AI. Bạn vẫn có thể dùng bộ khung chuẩn nội bộ ngay trên thiết bị.'
+        );
+      }
+      const idToken = await firebaseUser.getIdToken();
+
       // Zero-PII payload: explicitly omit fullName before sending to stateless API route
       const { fullName: _omittedName, ...minimizedProfile } = params.profile;
       const response = await fetch('/api/ai/strategy', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify({
           aiConsent: params.consentRecord.aiHealthDataConsent,
           guardianConsent: params.consentRecord.guardianConsentConfirmed,
@@ -1543,6 +1575,7 @@ export default function App() {
         onContinueLocal={handleContinueLocal}
         isSigningIn={isSigningIn}
         errorMessage={authError}
+        noticeMessage={authNotice}
       />
     );
   }
@@ -1805,6 +1838,7 @@ export default function App() {
                   notificationPermission={notificationPermission}
                   onRequestNotificationPermission={handleRequestNotificationPermission}
                   onTestReminder={handleTestReminder}
+                  onDeleteAllData={handleDeleteAllData}
                 />
               </div>
             )}

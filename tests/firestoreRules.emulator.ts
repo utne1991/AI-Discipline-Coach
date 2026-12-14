@@ -205,3 +205,48 @@ test('Firestore Emulator multi-account rules: owner CRUD allowed, cross-account,
   const listUnfiltered = await runQuery('users/userA', 'dailyGoals', null, tokenA);
   assert.equal(listUnfiltered.status, 403, 'Unfiltered list query without uid filter must be rejected');
 });
+
+async function deleteDocRest(docPath: string, token?: string): Promise<Response> {
+  return fetch(`${BASE_URL}/${docPath}`, {
+    method: 'DELETE',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+test('Firestore Emulator rules: only the verified owner can erase their own data', async () => {
+  await clearEmulatorDb();
+
+  const tokenA = makeEmulatorJwt('userA', true);
+  const tokenB = makeEmulatorJwt('userB', true);
+  const tokenUnverified = makeEmulatorJwt('userA', false);
+
+  const createDailyA = await commitDoc({
+    docPath: 'users/userA/dailyGoals/2026-11-25',
+    token: tokenA,
+    setCreatedAt: true,
+    setUpdatedAt: true,
+    fields: {
+      uid: { stringValue: 'userA' },
+      dateKey: { stringValue: '2026-11-25' },
+      title: { stringValue: 'Uống đủ 2L nước' },
+      completed: { booleanValue: false },
+    },
+  });
+  assert.equal(createDailyA.status, 200);
+
+  // Another account, an unverified session and anonymous callers cannot delete
+  assert.equal((await deleteDocRest('users/userA/dailyGoals/2026-11-25', tokenB)).status, 403);
+  assert.equal((await deleteDocRest('users/userA/dailyGoals/2026-11-25', tokenUnverified)).status, 403);
+  assert.equal((await deleteDocRest('users/userA/dailyGoals/2026-11-25')).status, 403);
+  assert.equal((await getDoc('users/userA/dailyGoals/2026-11-25', tokenA)).status, 200);
+
+  // The owner can erase daily goals, legacy appData docs and the root user doc
+  assert.equal((await deleteDocRest('users/userA/dailyGoals/2026-11-25', tokenA)).status, 200);
+  assert.equal((await getDoc('users/userA/dailyGoals/2026-11-25', tokenA)).status, 404);
+  for (const name of ['profile', 'goal', 'consent', 'smartwatch']) {
+    assert.equal((await deleteDocRest(`users/userA/appData/${name}`, tokenA)).status, 200);
+    assert.equal((await deleteDocRest(`users/userA/appData/${name}`, tokenB)).status, 403);
+  }
+  assert.equal((await deleteDocRest('users/userA', tokenB)).status, 403);
+  assert.equal((await deleteDocRest('users/userA', tokenA)).status, 200);
+});

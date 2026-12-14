@@ -1,8 +1,7 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { adminAuth } from '../lib/firebase-admin.ts';
-import { postgresRepository } from '../repositories/postgresRepository.ts';
-import type { AppRepository } from '../repositories/types.ts';
 import {
+  AiServiceError,
   StrategyValidationError,
   generateWeekOneStrategy,
   type GeneratedStrategyResult,
@@ -17,7 +16,12 @@ import {
   type SportOption,
 } from '../shared/types.ts';
 
-export type { AppRepository };
+/** Max Gemini strategy generations per signed-in account per rolling hour. */
+export const AI_MAX_REQUESTS_PER_WINDOW = 12;
+const AI_RATE_WINDOW_MS = 60 * 60 * 1000;
+
+const GENERIC_AI_ERROR =
+  'Không thể tạo chiến lược bằng Gemini AI lúc này. Vui lòng thử lại sau ít phút hoặc dùng bộ khung chuẩn nội bộ.';
 
 export interface VerifiedAuthUser {
   uid: string;
@@ -31,7 +35,6 @@ export interface AuthenticatedRequest extends Request {
 
 export interface CreateAppDependencies {
   verifyIdToken?: (token: string) => Promise<VerifiedAuthUser>;
-  repo?: AppRepository;
   generateStrategy?: (
     profile: StrategyProfileInput,
     goal: StrategyGoalInput
@@ -233,8 +236,6 @@ export function createApp(deps: CreateAppDependencies = {}) {
       };
     });
 
-  const repo: AppRepository = deps.repo ?? postgresRepository;
-
   const runStrategyGenerator = deps.generateStrategy ?? generateWeekOneStrategy;
 
   const app = express();
@@ -247,162 +248,6 @@ export function createApp(deps: CreateAppDependencies = {}) {
   });
 
   app.use(express.json({ limit: '1mb' }));
-
-  // Lightweight per-IP sliding-window rate limiter to protect Gemini API budget on stateless 1-tap generation
-  const aiRateWindowMs = 60 * 60 * 1000;
-  const aiMaxRequestsPerWindow = 12;
-  const aiRateBuckets = new Map<string, number[]>();
-
-  const checkAiRateLimit = (req: Request): { allowed: boolean; retryAfterSec: number } => {
-    const rawIp =
-      (typeof req.headers['x-forwarded-for'] === 'string'
-        ? req.headers['x-forwarded-for'].split(',')[0]?.trim()
-        : '') ||
-      req.ip ||
-      'unknown';
-    const now = Date.now();
-    const recent = (aiRateBuckets.get(rawIp) ?? []).filter((ts) => now - ts < aiRateWindowMs);
-    if (recent.length >= aiMaxRequestsPerWindow) {
-      const oldest = recent[0] ?? now;
-      return {
-        allowed: false,
-        retryAfterSec: Math.max(60, Math.ceil((oldest + aiRateWindowMs - now) / 1000)),
-      };
-    }
-    recent.push(now);
-    aiRateBuckets.set(rawIp, recent);
-    // Keep map bounded
-    if (aiRateBuckets.size > 2000) {
-      for (const [key, timestamps] of aiRateBuckets.entries()) {
-        if (timestamps.every((ts) => now - ts >= aiRateWindowMs)) {
-          aiRateBuckets.delete(key);
-        }
-      }
-    }
-    return { allowed: true, retryAfterSec: 0 };
-  };
-
-  // Stateless 1-tap Gemini strategy generation (zero-PII, zero server DB persistence)
-  app.post('/api/ai/strategy', async (req: Request, res: Response) => {
-    try {
-      const rate = checkAiRateLimit(req);
-      if (!rate.allowed) {
-        res.setHeader('Retry-After', String(rate.retryAfterSec));
-        return res.status(429).json({
-          error:
-            'Bạn đã tạo nhiều chiến lược AI trong 1 giờ qua. Vui lòng chờ ít phút trước khi tạo lại để bảo vệ hạn mức AI.',
-        });
-      }
-
-      const body = (req.body ?? {}) as Record<string, unknown>;
-      if (body.aiConsent !== true) {
-        return res.status(400).json({
-          error:
-            'Vui lòng xác nhận đồng ý gửi thông tin thể chất đã ẩn danh (không kèm họ tên/email) cho AI trước khi tạo lịch tập.',
-        });
-      }
-
-      if (!body.profile || typeof body.profile !== 'object' || !body.goal || typeof body.goal !== 'object') {
-        return res.status(400).json({
-          error: 'Thiếu thông tin hồ sơ thể chất hoặc mục tiêu tập luyện.',
-        });
-      }
-
-      const rawProfile = body.profile as Record<string, unknown>;
-      // Allow omitted fullName in stateless zero-PII requests by injecting a non-PII placeholder for validation only
-      const validatedProfile = validateProfilePayload({
-        ...rawProfile,
-        fullName:
-          typeof rawProfile.fullName === 'string' && rawProfile.fullName.trim().length > 0
-            ? rawProfile.fullName
-            : 'Hoc vien',
-      });
-      if ('error' in validatedProfile) {
-        return res.status(400).json({ error: validatedProfile.error });
-      }
-
-      const validatedGoal = validateGoalPayload(body.goal as Record<string, unknown>);
-      if ('error' in validatedGoal) {
-        return res.status(400).json({ error: validatedGoal.error });
-      }
-
-      const safety = evaluateSafetyProfile({
-        age: validatedProfile.data.age,
-        weightKg: validatedProfile.data.weightKg,
-        heightCm: validatedProfile.data.heightCm,
-        fitnessLevel: validatedProfile.data.fitnessLevel,
-        daysPerWeek: validatedProfile.data.daysPerWeek,
-        healthLimitations: validatedProfile.data.healthLimitations,
-        healthNotes: validatedProfile.data.healthNotes,
-      });
-
-      if (safety.isMinor && body.guardianConsent !== true) {
-        return res.status(400).json({
-          error:
-            'Người dùng dưới 18 tuổi bắt buộc có xác nhận đồng ý và giám sát của phụ huynh / người giám hộ trước khi tạo lịch tập.',
-        });
-      }
-      if (safety.requiresMedicalClearance && body.medicalClearanceAcknowledged !== true) {
-        return res.status(400).json({
-          error:
-            'Hồ sơ có yếu tố sức khỏe cần đánh giá chuyên môn. Vui lòng xác nhận đã nắm khuyến nghị tham khảo ý kiến bác sĩ trước khi tập luyện.',
-        });
-      }
-
-      // Strict PII stripping: fullName is NEVER forwarded to AI
-      const { fullName: _omittedName, ...minimizedProfile } = validatedProfile.data;
-      const generated = await runStrategyGenerator(minimizedProfile, validatedGoal.data);
-
-      const rawVersion = Number(body.versionNumber);
-      const versionNumber =
-        Number.isInteger(rawVersion) && rawVersion >= 1 && rawVersion <= 999 ? rawVersion : 1;
-      const rawParentId = Number(body.parentPlanId);
-      const parentPlanId =
-        Number.isInteger(rawParentId) && rawParentId > 0 ? rawParentId : null;
-      const revisionReason =
-        typeof body.revisionReason === 'string' && body.revisionReason.trim().length > 0
-          ? body.revisionReason.trim().slice(0, 160)
-          : versionNumber > 1
-            ? 'Cập nhật chiến lược bằng Gemini AI'
-            : 'Khởi tạo chiến lược kỷ luật 1 chạm bằng Gemini AI';
-
-      return res.status(201).json({
-        plan: {
-          id: Date.now(),
-          weekNumber: 1,
-          sport: validatedGoal.data.sport,
-          sports: generated.sports ?? validatedGoal.data.sports ?? [validatedGoal.data.sport],
-          goalType: validatedGoal.data.goalType,
-          durationWeeks: validatedGoal.data.durationWeeks,
-          versionNumber,
-          parentPlanId,
-          revisionReason,
-          cautiousMode: generated.cautiousMode,
-          cautionReasons: generated.cautionReasons,
-          safetyAlert: generated.safetyAlert,
-          strategySummary: generated.strategySummary,
-          coachPrinciples: generated.coachPrinciples,
-          scheduleJson: generated.schedule,
-          completedDays: [],
-          ...(generated.strategyV2 ? { strategyV2: generated.strategyV2 } : {}),
-          aiProvider: generated.aiProvider,
-          isSimulated: generated.isSimulated,
-          createdAt: new Date().toISOString(),
-        },
-      });
-    } catch (error) {
-      if (error instanceof StrategyValidationError) {
-        return res.status(422).json({
-          error: error.message,
-          validationErrors: error.validationErrors,
-        });
-      }
-      console.error('POST /api/ai/strategy error:', error);
-      const message =
-        error instanceof Error ? error.message : 'Không thể kết nối Gemini AI lúc này.';
-      return res.status(503).json({ error: message });
-    }
-  });
 
   const requireAuthenticated = async (
     req: AuthenticatedRequest,
@@ -425,123 +270,114 @@ export function createApp(deps: CreateAppDependencies = {}) {
     }
   };
 
-  const resolveCurrentUser = async (req: AuthenticatedRequest) => {
-    const uid = req.authUser?.uid;
-    if (!uid) {
-      throw new Error('Không xác định được tài khoản người dùng.');
+  // Per-account sliding-window limiter. Keyed by the verified Firebase uid (not a client-supplied
+  // header), so it cannot be bypassed by spoofing X-Forwarded-For. In-memory: each server
+  // instance keeps its own window, so multi-instance deployments should add a shared store.
+  const aiRateBuckets = new Map<string, number[]>();
+
+  const checkAiRateLimit = (uid: string): { allowed: boolean; retryAfterSec: number } => {
+    const now = Date.now();
+    const recent = (aiRateBuckets.get(uid) ?? []).filter((ts) => now - ts < AI_RATE_WINDOW_MS);
+    if (recent.length >= AI_MAX_REQUESTS_PER_WINDOW) {
+      const oldest = recent[0] ?? now;
+      return {
+        allowed: false,
+        retryAfterSec: Math.max(60, Math.ceil((oldest + AI_RATE_WINDOW_MS - now) / 1000)),
+      };
     }
-    const email = req.authUser?.email ?? `${uid}@user.local`;
-    const displayName = req.authUser?.name ?? '';
-    return repo.getOrCreateUser(uid, email, displayName);
+    recent.push(now);
+    aiRateBuckets.set(uid, recent);
+    if (aiRateBuckets.size > 5000) {
+      for (const [key, timestamps] of aiRateBuckets.entries()) {
+        if (timestamps.every((ts) => now - ts >= AI_RATE_WINDOW_MS)) {
+          aiRateBuckets.delete(key);
+        }
+      }
+    }
+    return { allowed: true, retryAfterSec: 0 };
   };
 
-  app.get('/api/bootstrap', requireAuthenticated, async (req: AuthenticatedRequest, res) => {
-    try {
-      const user = await resolveCurrentUser(req);
-      const data = await repo.getUserBootstrapData(user.id);
-      return res.json({
-        user: {
-          id: user.id,
-          uid: user.uid,
-          email: user.email,
-          displayName: user.displayName,
-        },
-        profile: data.profile,
-        goal: data.goal,
-        latestPlan: data.latestPlan,
-        planCount: data.planCount,
-      });
-    } catch (error) {
-      console.error('GET /api/bootstrap error:', error);
-      const message =
-        error instanceof Error ? error.message : 'Không thể tải dữ liệu tài khoản.';
-      return res.status(500).json({ error: message });
-    }
-  });
-
-  app.put('/api/profile', requireAuthenticated, async (req: AuthenticatedRequest, res) => {
-    try {
-      const validated = validateProfilePayload((req.body ?? {}) as Record<string, unknown>);
-      if ('error' in validated) {
-        return res.status(400).json({ error: validated.error });
-      }
-      const user = await resolveCurrentUser(req);
-      const saved = await repo.upsertUserProfile(user.id, validated.data);
-      return res.json({ profile: saved });
-    } catch (error) {
-      console.error('PUT /api/profile error:', error);
-      const message = error instanceof Error ? error.message : 'Không thể lưu hồ sơ.';
-      return res.status(500).json({ error: message });
-    }
-  });
-
-  app.put('/api/goal', requireAuthenticated, async (req: AuthenticatedRequest, res) => {
-    try {
-      const validated = validateGoalPayload((req.body ?? {}) as Record<string, unknown>);
-      if ('error' in validated) {
-        return res.status(400).json({ error: validated.error });
-      }
-      const user = await resolveCurrentUser(req);
-      const saved = await repo.upsertUserGoal(user.id, validated.data);
-      return res.json({ goal: saved });
-    } catch (error) {
-      console.error('PUT /api/goal error:', error);
-      const message = error instanceof Error ? error.message : 'Không thể lưu mục tiêu.';
-      return res.status(500).json({ error: message });
-    }
-  });
-
-  app.post('/api/plans/generate', requireAuthenticated, async (req: AuthenticatedRequest, res) => {
-    try {
-      const body = (req.body ?? {}) as Record<string, unknown>;
-      if (body.aiConsent !== true) {
-        return res.status(400).json({
-          error:
-            'Vui lòng xác nhận đồng ý gửi thông tin thể chất và giới hạn sức khỏe đã tối giản cho AI trước khi tạo lịch tập.',
-        });
-      }
-
-      const validateSafetyConsents = (profile: {
-        age: number;
-        weightKg: number;
-        heightCm: number;
-        fitnessLevel: FitnessLevel;
-        healthLimitations: string[];
-        healthNotes: string;
-      }): string | null => {
-        const safety = evaluateSafetyProfile({
-          age: profile.age,
-          weightKg: profile.weightKg,
-          heightCm: profile.heightCm,
-          fitnessLevel: profile.fitnessLevel,
-          healthLimitations: profile.healthLimitations,
-          healthNotes: profile.healthNotes,
-        });
-        if (safety.isMinor && body.guardianConsent !== true) {
-          return 'Người dùng dưới 18 tuổi bắt buộc có xác nhận đồng ý và giám sát của phụ huynh / người giám hộ trước khi tạo lịch tập.';
+  // Stateless Gemini strategy generation (zero-PII payload, nothing persisted on the server).
+  // Requires a verified Firebase ID token so anonymous callers cannot spend the Gemini quota.
+  app.post(
+    '/api/ai/strategy',
+    requireAuthenticated,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const uid = req.authUser?.uid;
+        if (!uid) {
+          return res.status(401).json({ error: 'Vui lòng đăng nhập để tiếp tục.' });
         }
-        if (safety.requiresMedicalClearance && body.medicalClearanceAcknowledged !== true) {
-          return 'Hồ sơ có yếu tố sức khỏe cần đánh giá chuyên môn. Vui lòng xác nhận đã nắm khuyến nghị tham khảo ý kiến bác sĩ trước khi tập luyện.';
+        const rate = checkAiRateLimit(uid);
+        if (!rate.allowed) {
+          res.setHeader('Retry-After', String(rate.retryAfterSec));
+          return res.status(429).json({
+            error:
+              'Bạn đã tạo nhiều chiến lược AI trong 1 giờ qua. Vui lòng chờ ít phút trước khi tạo lại để bảo vệ hạn mức AI.',
+          });
         }
-        return null;
-      };
 
-      if (body.profile && body.goal && typeof body.profile === 'object' && typeof body.goal === 'object') {
-        const validatedProfile = validateProfilePayload(body.profile as Record<string, unknown>);
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        if (body.aiConsent !== true) {
+          return res.status(400).json({
+            error:
+              'Vui lòng xác nhận đồng ý gửi thông tin thể chất đã ẩn danh (không kèm họ tên/email) cho AI trước khi tạo lịch tập.',
+          });
+        }
+
+        if (
+          !body.profile ||
+          typeof body.profile !== 'object' ||
+          !body.goal ||
+          typeof body.goal !== 'object'
+        ) {
+          return res.status(400).json({
+            error: 'Thiếu thông tin hồ sơ thể chất hoặc mục tiêu tập luyện.',
+          });
+        }
+
+        const rawProfile = body.profile as Record<string, unknown>;
+        // fullName is optional in zero-PII requests: inject a placeholder for validation only
+        const validatedProfile = validateProfilePayload({
+          ...rawProfile,
+          fullName:
+            typeof rawProfile.fullName === 'string' && rawProfile.fullName.trim().length > 0
+              ? rawProfile.fullName
+              : 'Hoc vien',
+        });
         if ('error' in validatedProfile) {
           return res.status(400).json({ error: validatedProfile.error });
         }
+
         const validatedGoal = validateGoalPayload(body.goal as Record<string, unknown>);
         if ('error' in validatedGoal) {
           return res.status(400).json({ error: validatedGoal.error });
         }
 
-        const consentError = validateSafetyConsents(validatedProfile.data);
-        if (consentError) {
-          return res.status(400).json({ error: consentError });
+        const safety = evaluateSafetyProfile({
+          age: validatedProfile.data.age,
+          weightKg: validatedProfile.data.weightKg,
+          heightCm: validatedProfile.data.heightCm,
+          fitnessLevel: validatedProfile.data.fitnessLevel,
+          daysPerWeek: validatedProfile.data.daysPerWeek,
+          healthLimitations: validatedProfile.data.healthLimitations,
+          healthNotes: validatedProfile.data.healthNotes,
+        });
+
+        if (safety.isMinor && body.guardianConsent !== true) {
+          return res.status(400).json({
+            error:
+              'Người dùng dưới 18 tuổi bắt buộc có xác nhận đồng ý và giám sát của phụ huynh / người giám hộ trước khi tạo lịch tập.',
+          });
+        }
+        if (safety.requiresMedicalClearance && body.medicalClearanceAcknowledged !== true) {
+          return res.status(400).json({
+            error:
+              'Hồ sơ có yếu tố sức khỏe cần đánh giá chuyên môn. Vui lòng xác nhận đã nắm khuyến nghị tham khảo ý kiến bác sĩ trước khi tập luyện.',
+          });
         }
 
-        // Data minimization: omit fullName before invoking AI strategy generator
+        // Strict PII stripping: fullName is NEVER forwarded to AI
         const { fullName: _omittedName, ...minimizedProfile } = validatedProfile.data;
         const generated = await runStrategyGenerator(minimizedProfile, validatedGoal.data);
 
@@ -555,8 +391,8 @@ export function createApp(deps: CreateAppDependencies = {}) {
           typeof body.revisionReason === 'string' && body.revisionReason.trim().length > 0
             ? body.revisionReason.trim().slice(0, 160)
             : versionNumber > 1
-              ? 'Cập nhật chiến lược theo mục tiêu mới'
-              : 'Khởi tạo chiến lược ban đầu';
+              ? 'Cập nhật chiến lược bằng Gemini AI'
+              : 'Khởi tạo chiến lược kỷ luật 1 chạm bằng Gemini AI';
 
         return res.status(201).json({
           plan: {
@@ -582,138 +418,19 @@ export function createApp(deps: CreateAppDependencies = {}) {
             createdAt: new Date().toISOString(),
           },
         });
-      }
-
-      const user = await resolveCurrentUser(req);
-      const state = await repo.getUserBootstrapData(user.id);
-
-      if (!state.profile) {
-        return res.status(400).json({
-          error: 'Vui lòng hoàn thành và lưu Hồ sơ người dùng (M01) trước khi tạo lịch tập.',
-        });
-      }
-      if (!state.goal) {
-        return res.status(400).json({
-          error: 'Vui lòng thiết lập và lưu Mục tiêu tập luyện (M02) trước khi tạo lịch tập.',
-        });
-      }
-
-      const persistedProfileForAi: StrategyProfileInput = {
-        age: state.profile.age,
-        weightKg: state.profile.weightKg,
-        heightCm: state.profile.heightCm,
-        fitnessLevel: state.profile.fitnessLevel as FitnessLevel,
-        daysPerWeek: state.profile.daysPerWeek,
-        equipment: state.profile.equipment as EquipmentOption,
-        healthLimitations: Array.isArray(state.profile.healthLimitations)
-          ? state.profile.healthLimitations
-          : [],
-        healthNotes: state.profile.healthNotes ?? '',
-      };
-
-      const consentError = validateSafetyConsents(persistedProfileForAi);
-      if (consentError) {
-        return res.status(400).json({ error: consentError });
-      }
-
-      const generated = await runStrategyGenerator(persistedProfileForAi, {
-        sport: state.goal.sport as SportOption,
-        goalType: state.goal.goalType as GoalType,
-        durationWeeks: state.goal.durationWeeks,
-      });
-
-      const savedPlan = await repo.createWorkoutPlan(user.id, {
-        weekNumber: 1,
-        sport: state.goal.sport as SportOption,
-        goalType: state.goal.goalType as GoalType,
-        durationWeeks: state.goal.durationWeeks,
-        cautiousMode: generated.cautiousMode,
-        cautionReasons: generated.cautionReasons,
-        safetyAlert: generated.safetyAlert,
-        strategySummary: generated.strategySummary,
-        coachPrinciples: generated.coachPrinciples,
-        scheduleJson: generated.schedule,
-      });
-
-      return res.status(201).json({
-        plan: {
-          ...savedPlan,
-          sports: generated.sports ?? [state.goal.sport as SportOption],
-          versionNumber: state.planCount + 1,
-          parentPlanId: state.latestPlan?.id ?? null,
-          revisionReason:
-            typeof body.revisionReason === 'string' && body.revisionReason.trim().length > 0
-              ? body.revisionReason.trim().slice(0, 160)
-              : state.planCount > 0
-                ? 'Cập nhật chiến lược theo mục tiêu mới'
-                : 'Khởi tạo chiến lược ban đầu',
-          ...(generated.strategyV2 ? { strategyV2: generated.strategyV2 } : {}),
-          aiProvider: generated.aiProvider,
-          isSimulated: generated.isSimulated,
-        },
-      });
-    } catch (error) {
-      if (error instanceof StrategyValidationError) {
-        return res.status(422).json({
-          error: error.message,
-          validationErrors: error.validationErrors,
-        });
-      }
-      console.error('POST /api/plans/generate error:', error);
-      const message =
-        error instanceof Error ? error.message : 'Không thể tạo lịch tập Tuần 1 lúc này.';
-      return res.status(500).json({ error: message });
-    }
-  });
-
-  app.get('/api/plans/:planId', requireAuthenticated, async (req: AuthenticatedRequest, res) => {
-    try {
-      const planId = Number(req.params.planId);
-      if (!Number.isInteger(planId) || planId <= 0) {
-        return res.status(400).json({ error: 'Mã lịch tập không hợp lệ.' });
-      }
-      const user = await resolveCurrentUser(req);
-      const plan = await repo.getWorkoutPlanById(user.id, planId);
-      if (!plan) {
-        return res.status(404).json({ error: 'Không tìm thấy lịch tập.' });
-      }
-      return res.json({ plan });
-    } catch (error) {
-      console.error('GET /api/plans/:planId error:', error);
-      const message = error instanceof Error ? error.message : 'Không thể tải lịch tập.';
-      return res.status(500).json({ error: message });
-    }
-  });
-
-  app.patch(
-    '/api/plans/:planId/days/:dayIndex/toggle',
-    requireAuthenticated,
-    async (req: AuthenticatedRequest, res) => {
-      try {
-        const planId = Number(req.params.planId);
-        const dayIndex = Number(req.params.dayIndex);
-
-        if (
-          !Number.isInteger(planId) ||
-          planId <= 0 ||
-          !Number.isInteger(dayIndex) ||
-          dayIndex < 1 ||
-          dayIndex > 7
-        ) {
-          return res.status(400).json({ error: 'Thông tin ngày tập không hợp lệ.' });
-        }
-
-        const user = await resolveCurrentUser(req);
-        const updated = await repo.toggleWorkoutDayCompletion(user.id, planId, dayIndex);
-        if (!updated) {
-          return res.status(404).json({ error: 'Không tìm thấy lịch tập.' });
-        }
-        return res.json({ plan: updated });
       } catch (error) {
-        console.error('PATCH /api/plans/:planId/days/:dayIndex/toggle error:', error);
-        const message =
-          error instanceof Error ? error.message : 'Không thể cập nhật tiến độ buổi tập.';
-        return res.status(500).json({ error: message });
+        if (error instanceof StrategyValidationError) {
+          return res.status(422).json({
+            error: error.message,
+            validationErrors: error.validationErrors,
+          });
+        }
+        if (error instanceof AiServiceError) {
+          return res.status(503).json({ error: error.message });
+        }
+        // Unknown failures are logged server-side only; never echo raw upstream messages.
+        console.error('POST /api/ai/strategy error:', error);
+        return res.status(503).json({ error: GENERIC_AI_ERROR });
       }
     }
   );

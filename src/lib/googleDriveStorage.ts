@@ -632,6 +632,29 @@ export async function fetchDriveImageBlobUrl(
   return URL.createObjectURL(blob);
 }
 
+/**
+ * Lists every top-level "AI Discipline Coach" folder this app created in the user's Drive.
+ * With the drive.file scope Drive only returns files the app itself created, so this never
+ * touches the user's other files.
+ */
+export async function listDriveAppRootFolderIds(accessToken: string): Promise<string[]> {
+  const params = new URLSearchParams({
+    q: [
+      `name = '${escapeDriveQueryValue(DRIVE_ROOT_FOLDER_NAME)}'`,
+      `mimeType = '${FOLDER_MIME}'`,
+      "'root' in parents",
+      'trashed = false',
+    ].join(' and '),
+    fields: 'files(id)',
+    pageSize: '20',
+  });
+  const data = await driveFetchJson<{ files?: Array<{ id: string }> }>(
+    `${DRIVE_API_BASE}/files?${params.toString()}`,
+    accessToken
+  );
+  return (data.files ?? []).map((f) => f.id);
+}
+
 export async function deleteDriveFile(accessToken: string, fileId: string): Promise<void> {
   await driveFetchJson<Record<string, never>>(
     `${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}`,
