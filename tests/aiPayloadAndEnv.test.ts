@@ -59,35 +59,30 @@ test('buildMinimizedAiPayload and buildGeminiPrompt completely omit fullName and
   assert.equal(stripped.includes(secretUrl), false);
 });
 
-test('resolveRuntimeConfig enforces strict environment & provider separation and forbids mock AI in production', () => {
+test('resolveRuntimeConfig enforces AI provider rules and forbids mock AI in production', () => {
   const devDefault = resolveRuntimeConfig({ APP_ENV: 'development' });
   assert.equal(devDefault.appEnv, 'development');
-  assert.equal(devDefault.dataProvider, 'firestore');
   assert.equal(devDefault.aiProvider, 'gemini');
+  assert.equal('dataProvider' in devDefault, false, 'no server-side database provider remains');
 
   const devMock = resolveRuntimeConfig({
     APP_ENV: 'development',
-    DATA_PROVIDER: 'postgres',
     AI_PROVIDER: 'mock',
   });
-  assert.equal(devMock.dataProvider, 'postgres');
   assert.equal(devMock.aiProvider, 'mock');
 
   const prodValid = resolveRuntimeConfig({
     APP_ENV: 'production',
-    DATA_PROVIDER: 'postgres',
     AI_PROVIDER: 'gemini',
   });
   assert.equal(prodValid.appEnv, 'production');
-  assert.equal(prodValid.dataProvider, 'postgres');
   assert.equal(prodValid.aiProvider, 'gemini');
 
   assert.throws(
     () =>
       resolveRuntimeConfig({
         APP_ENV: 'production',
-        DATA_PROVIDER: 'postgres',
-        AI_PROVIDER: 'mock',
+            AI_PROVIDER: 'mock',
       }),
     /AI_PROVIDER="mock" is strictly forbidden in production/i
   );
@@ -96,9 +91,9 @@ test('resolveRuntimeConfig enforces strict environment & provider separation and
     () =>
       resolveRuntimeConfig({
         APP_ENV: 'development',
-        DATA_PROVIDER: 'dual_write',
+        AI_PROVIDER: 'openai',
       }),
-    /Invalid DATA_PROVIDER/i
+    /Invalid AI_PROVIDER/i
   );
 });
 

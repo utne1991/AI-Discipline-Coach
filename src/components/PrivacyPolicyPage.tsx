@@ -167,6 +167,9 @@ export function PrivacyPolicyPage({ onBack }: PrivacyPolicyPageProps) {
             </p>
             <ol className="list-decimal pl-5 space-y-1.5 text-sm text-slate-700 dark:text-slate-300">
               <li>
+                <strong>Xóa toàn bộ trong một bước:</strong> Vào tab <strong>Hồ sơ</strong> → <strong>Vùng nguy hiểm</strong> → <strong>Xóa toàn bộ dữ liệu của tôi</strong>. Ứng dụng xóa thư mục <em>AI Discipline Coach</em> trên Google Drive, rời mọi nhóm bạn tập, xóa dữ liệu của bạn trên Firestore và dữ liệu trên thiết bị này, rồi đăng xuất. Hoặc làm từng phần như dưới đây.
+              </li>
+              <li>
                 <strong>Xóa dữ liệu nhóm bạn tập:</strong> Vào tab <strong>Bạn bè</strong> → chọn <strong>Rời nhóm</strong> để xóa bản ghi thành viên của bạn khỏi Firestore ngay lập tức.
               </li>
               <li>

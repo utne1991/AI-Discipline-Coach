@@ -18,6 +18,8 @@ import {
   type ProfileData,
 } from '../shared/types.ts';
 import { Button, SegmentedControl, SurfaceCard } from './ui/DesignSystem.tsx';
+import { DeleteAllDataSection } from './DeleteAllDataSection.tsx';
+import type { AccountDataDeletionReport } from '../lib/accountDataDeletion.ts';
 
 interface ProfileTabProps {
   form: ProfileData;
@@ -36,6 +38,7 @@ interface ProfileTabProps {
   notificationPermission: BrowserNotificationPermission;
   onRequestNotificationPermission: () => Promise<void>;
   onTestReminder: () => void;
+  onDeleteAllData?: () => Promise<AccountDataDeletionReport>;
 }
 
 const DAYS_OPTIONS = [1, 2, 3, 4, 5, 6, 7];
@@ -60,6 +63,7 @@ export function ProfileTab({
   notificationPermission,
   onRequestNotificationPermission,
   onTestReminder,
+  onDeleteAllData,
 }: ProfileTabProps) {
   const { mode: themeMode, setMode: setThemeMode } = useTheme();
   const bmiEval = evaluateBmi(form.weightKg, form.heightCm, form.age);
@@ -588,6 +592,8 @@ export function ProfileTab({
           <ArrowRight className="w-4 h-4" />
         </Button>
       </div>
+
+      {onDeleteAllData && <DeleteAllDataSection onDeleteAllData={onDeleteAllData} />}
     </div>
   );
 }

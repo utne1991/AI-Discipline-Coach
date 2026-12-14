@@ -17,10 +17,13 @@ Tài liệu này định nghĩa nguyên tắc thực thi **Intent to Evidence** 
 
 ## 2. Nguyên tắc kiến trúc & Tách môi trường
 - **Tách biệt hoàn toàn `development`, `staging`, `production` (`APP_ENV`)**. Không hardcode cấu hình production, API key, hay tài khoản hạ tầng vào mã nguồn.
-- **Một nguồn dữ liệu chính cho mỗi môi trường (`DATA_PROVIDER`)**:
-  - `firestore`: DEV/MVP lưu trữ trực tiếp người dùng qua `FirestoreClientRepository` (`src/lib/firestoreAppStore.ts`) bảo vệ bằng `firestore.rules`.
-  - `postgres`: Backend `PostgresRepository` (`src/repositories/postgresRepository.ts`) với Drizzle ORM (`src/db/schema.ts`).
-  - `memory`: Kiểm thử tích hợp tự động (`src/repositories/memoryRepository.ts`).
+- **Lưu trữ dữ liệu người dùng (không có cơ sở dữ liệu phía server)**:
+  - Mặc định: thư mục riêng `AI Discipline Coach` trên **Google Drive của chính người dùng** (quyền `drive.file`, file `coach-state.json`, kế hoạch Markdown, ảnh tiến độ) qua `src/lib/googleDriveStorage.ts`.
+  - Chế độ chỉ trên thiết bị: kho cục bộ trong trình duyệt (`localStorage`, khóa `adc_zero_server_local_vault_v1`).
+  - Firestore chỉ dùng cho **Buddy Squads** (`src/lib/buddySquadStore.ts`) và **cài đặt nhắc nhở** (`src/lib/firestoreReminder.ts`), bảo vệ bằng `firestore.rules`.
+  - Lớp PostgreSQL/Drizzle và Firestore `appData/plans/dailyGoals` cũ đã được gỡ bỏ (không còn được ứng dụng sử dụng). Các đường dẫn Firestore cũ chỉ còn trong `firestore.rules` để chủ tài khoản có thể xóa dữ liệu còn sót.
+- **Xóa toàn bộ dữ liệu**: tab `Hồ sơ` > `Vùng nguy hiểm` cho phép người dùng tự xóa thư mục Drive của ứng dụng, rời mọi Buddy Squad, xóa dữ liệu Firestore của mình và dữ liệu trên thiết bị (`src/lib/accountDataDeletion.ts`).
+- **API server stateless**: chỉ còn `POST /api/ai/strategy`, bắt buộc Firebase ID token (`Authorization: Bearer`) và giới hạn số lượt gọi AI theo tài khoản.
 - **Tách biệt AI Provider (`AI_PROVIDER`)**:
   - `mock`: Chỉ dùng trong `development` / `test`. Kết quả luôn gắn nhãn `aiProvider: 'mock'`, `isSimulated: true` và hiển thị rõ ràng với người dùng là **AI mô phỏng (DEV)**.
   - `gemini`: Sử dụng `@google/genai` trên server (`src/services/aiStrategy.ts`).

@@ -54,11 +54,14 @@ function makeMinimalSchedule(): WorkoutDay[] {
 async function postJson(
   baseUrl: string,
   path: string,
-  body: Record<string, unknown>
+  body: Record<string, unknown>,
+  token: string | null = 'token-buddy'
 ): Promise<{ status: number; json: Record<string, unknown> }> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
   const response = await fetch(`${baseUrl}${path}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(body),
   });
   const json = (await response.json()) as Record<string, unknown>;
@@ -159,41 +162,13 @@ test('Buddy Squad invite codes and 60-minute nudge anti-spam cooldown work deter
   assert.deepEqual(unblocked, { allowed: true, remainingMinutes: 0 });
 });
 
-test('POST /api/ai/strategy enforces consent, strips fullName PII, and stays stateless', async () => {
+test('POST /api/ai/strategy requires sign-in, enforces consent, strips fullName PII, and stays stateless', async () => {
   let receivedProfile: Record<string, unknown> | null = null;
-  let dbTouched = false;
 
   const app = createApp({
-    repo: {
-      providerName: 'memory',
-      async getOrCreateUser() {
-        dbTouched = true;
-        throw new Error('DB must not be touched by stateless /api/ai/strategy');
-      },
-      async getUserBootstrapData() {
-        dbTouched = true;
-        throw new Error('DB must not be touched');
-      },
-      async upsertUserProfile() {
-        dbTouched = true;
-        throw new Error('DB must not be touched');
-      },
-      async upsertUserGoal() {
-        dbTouched = true;
-        throw new Error('DB must not be touched');
-      },
-      async createWorkoutPlan() {
-        dbTouched = true;
-        throw new Error('DB must not be touched');
-      },
-      async getWorkoutPlanById() {
-        dbTouched = true;
-        throw new Error('DB must not be touched');
-      },
-      async toggleWorkoutDayCompletion() {
-        dbTouched = true;
-        throw new Error('DB must not be touched');
-      },
+    verifyIdToken: async (token: string) => {
+      if (token === 'token-buddy') return { uid: 'uid-buddy', email: 'buddy@example.com', name: 'Buddy' };
+      throw new Error('Invalid token');
     },
     generateStrategy: async (profile: StrategyProfileInput, goal) => {
       receivedProfile = { ...(profile as unknown as Record<string, unknown>) };
@@ -217,6 +192,11 @@ test('POST /api/ai/strategy enforces consent, strips fullName PII, and stays sta
   const baseUrl = `http://127.0.0.1:${address.port}`;
 
   try {
+    // 0. Anonymous callers are rejected before any AI work
+    const anonRes = await postJson(baseUrl, '/api/ai/strategy', { aiConsent: true }, null);
+    assert.equal(anonRes.status, 401);
+    assert.equal(receivedProfile, null);
+
     // 1. Reject missing aiConsent
     const noConsentRes = await postJson(baseUrl, '/api/ai/strategy', {
       aiConsent: false,
@@ -234,7 +214,6 @@ test('POST /api/ai/strategy enforces consent, strips fullName PII, and stays sta
       goal: { sport: 'home_workout', goalType: 'weight_loss', durationWeeks: 8 },
     });
     assert.equal(noConsentRes.status, 400);
-    assert.equal(dbTouched, false);
 
     // 2. Reject minor without guardianConsent
     const minorRes = await postJson(baseUrl, '/api/ai/strategy', {
@@ -253,7 +232,6 @@ test('POST /api/ai/strategy enforces consent, strips fullName PII, and stays sta
       goal: { sport: 'running', goalType: 'endurance', durationWeeks: 6 },
     });
     assert.equal(minorRes.status, 400);
-    assert.equal(dbTouched, false);
 
     // 3. Valid request strips fullName PII and returns 201 without touching DB
     const okRes = await postJson(baseUrl, '/api/ai/strategy', {
@@ -279,7 +257,6 @@ test('POST /api/ai/strategy enforces consent, strips fullName PII, and stays sta
     });
 
     assert.equal(okRes.status, 201);
-    assert.equal(dbTouched, false);
     assert.ok(receivedProfile !== null);
     assert.equal('fullName' in (receivedProfile as Record<string, unknown>), false);
     const plan = okRes.json.plan as Record<string, unknown>;

@@ -19,6 +19,7 @@ interface AuthGateProps {
   onOpenPrivacyPolicy?: () => void;
   isSigningIn: boolean;
   errorMessage: string | null;
+  noticeMessage?: string | null;
 }
 
 export function AuthGate({
@@ -28,6 +29,7 @@ export function AuthGate({
   onOpenPrivacyPolicy,
   isSigningIn,
   errorMessage,
+  noticeMessage,
 }: AuthGateProps) {
   const [imgFailed, setImgFailed] = useState(false);
   const { isDark, cycleTheme } = useTheme();
@@ -166,6 +168,11 @@ export function AuthGate({
             </div>
 
             <div className="mt-7 space-y-3">
+              {noticeMessage && (
+                <AlertBanner tone="success" title="Đã xóa dữ liệu">
+                  <p>{noticeMessage}</p>
+                </AlertBanner>
+              )}
               {errorMessage && (
                 <AlertBanner tone="danger" title="Lưu ý đăng nhập Google Drive">
                   <div className="space-y-1.5">

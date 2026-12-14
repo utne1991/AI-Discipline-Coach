@@ -584,7 +584,8 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         isUpdateReminderAction();
-      allow delete: if false;
+      // Owner-initiated erasure of their own data (Profile > Danger zone).
+      allow delete: if isOwner(userId) && isValidId(userId);
 
       match /appData/profile {
         allow get: if isOwner(userId) && isValidId(userId);
@@ -601,7 +602,8 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           isUpdateFitnessProfileAction();
-        allow delete: if false;
+        // Owner-initiated erasure of their own data (Profile > Danger zone).
+        allow delete: if isOwner(userId) && isValidId(userId);
       }
 
       match /appData/goal {
@@ -619,7 +621,8 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           isUpdateFitnessGoalAction();
-        allow delete: if false;
+        // Owner-initiated erasure of their own data (Profile > Danger zone).
+        allow delete: if isOwner(userId) && isValidId(userId);
       }
 
       match /appData/consent {
@@ -637,7 +640,8 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           isUpdateAiConsentAction();
-        allow delete: if false;
+        // Owner-initiated erasure of their own data (Profile > Danger zone).
+        allow delete: if isOwner(userId) && isValidId(userId);
       }
 
       match /appData/smartwatch {
@@ -655,7 +659,8 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           isUpdateSmartwatchConnectionAction();
-        allow delete: if false;
+        // Owner-initiated erasure of their own data (Profile > Danger zone).
+        allow delete: if isOwner(userId) && isValidId(userId);
       }
 
       match /plans/{planId} {
@@ -676,7 +681,8 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           isTogglePlanDayAction();
-        allow delete: if false;
+        // Owner-initiated erasure of their own data (Profile > Danger zone).
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(planId);
       }
 
       match /dailyGoals/{dateKey} {
@@ -697,7 +703,8 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           isUpdateDailyGoalAction();
-        allow delete: if false;
+        // Owner-initiated erasure of their own data (Profile > Danger zone).
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidDateKey(dateKey);
       }
 
       match /squadMemberships/{squadId} {
